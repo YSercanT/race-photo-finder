@@ -1,4 +1,4 @@
-"""InsightFace ile yuz tespiti ve embedding cikarma."""
+"""InsightFace ile yüz bulma ve yüz vektörü (embedding) çıkarma."""
 
 import sys
 from dataclasses import dataclass
@@ -12,25 +12,25 @@ from photo_finder import config
 
 @dataclass(frozen=True)
 class Face:
-    bbox: tuple[int, int, int, int]  # (x1, y1, x2, y2) piksel
-    det_score: float                 # tespit guveni
-    embedding: np.ndarray            # 512 boyutlu, L2-normalize (uzunlugu 1)
+    bbox: tuple[int, int, int, int]  # (x1, y1, x2, y2), piksel cinsinden
+    det_score: float                 # modelin bunun yüz olduğundan ne kadar emin olduğu
+    embedding: np.ndarray            # 512 sayılık vektör, uzunluğu 1 olacak şekilde normalize
 
     @property
     def size(self) -> int:
-        """Yuzun kisa kenari (piksel)."""
+        """Yüzün kısa kenarı, piksel."""
         x1, y1, x2, y2 = self.bbox
         return min(x2 - x1, y2 - y1)
 
 
 @lru_cache(maxsize=1)
 def get_app():
-    """InsightFace modelini bir kez yukler (bkz. bibs.get_reader ile ayni mantik)."""
+    """InsightFace modelini bir kez yükler, bibs.get_reader ile aynı mantık."""
     from insightface.app import FaceAnalysis
 
     app = FaceAnalysis(
         name=config.FACE_MODEL,
-        # Sadece ihtiyacimiz olan iki model: yas/cinsiyet/landmark modellerini atlamak hiz kazandirir
+        # Bize sadece yüz bulma ve tanıma lazım. Yaş, cinsiyet gibi modelleri yüklemeyince hızlanıyor.
         allowed_modules=["detection", "recognition"],
         providers=["CPUExecutionProvider"],
     )
@@ -39,7 +39,7 @@ def get_app():
 
 
 def detect_faces(image: np.ndarray) -> list[Face]:
-    """BGR resimdeki yuzleri bulur (arka plandakiler dahil), cok kucuk ve belirsiz olanlari eler."""
+    """Resimdeki yüzleri bulur, arka plandakiler dahil. Çok küçük ve belirsiz olanları atar."""
     faces = []
     for f in get_app().get(image):
         face = Face(
@@ -53,29 +53,29 @@ def detect_faces(image: np.ndarray) -> list[Face]:
 
 
 def cosine_similarity(query: np.ndarray, embeddings: np.ndarray) -> np.ndarray:
-    """Normalize vektorlerde cosine similarity = nokta carpimi.
+    """Vektörler normalize olduğu için cosine similarity düz bir nokta çarpımına iniyor.
 
-    query: (512,), embeddings: (N, 512) -> (N,) skor, -1 ile 1 arasi.
-    Tek bir matris carpimi: 15.000 yuz icin milisaniyeler.
+    query (512,) ve embeddings (N, 512) alır, -1 ile 1 arası N skor döner.
+    Tek matris çarpımı, 15 bin yüzde bile milisaniyeler sürüyor.
     """
     return embeddings @ query
 
 
 def average_embedding(embeddings: list[np.ndarray]) -> np.ndarray:
-    """Birden fazla referans fotografin embedding'ini tek vektore indirger.
+    """Birkaç referans fotoğrafın vektörünü tek vektörde birleştirir.
 
-    Ortalama, tek fotograftaki isik/aci tesadufunu yumusatir. Ortalama alininca uzunluk 1'den
-    kuculur; tekrar normalize etmezsek cosine_similarity yanlis sonuc verir.
+    Ortalama almak tek bir fotoğraftaki ışık ya da açı şansını yumuşatıyor. Dikkat: ortalamanın
+    uzunluğu 1'in altına düşüyor, tekrar normalize etmezsek bütün skorlar sessizce küçülür.
     """
     mean = np.mean(embeddings, axis=0)
     return (mean / np.linalg.norm(mean)).astype(np.float32)
 
 
 def build_reference(images: list[np.ndarray]) -> tuple[np.ndarray, int]:
-    """Referans fotograflardan (selfie vb.) kisinin yuz vektorunu cikarir.
+    """Yüklenen fotoğraflardan kişinin yüz vektörünü çıkarır.
 
-    Her fotografta en buyuk yuz alinir: referans fotografta arkada baska biri de olabilir.
-    Doner: (yuz vektoru, yuz bulunan fotograf sayisi).
+    Her fotoğrafta en büyük yüzü alıyoruz, çünkü arkada başka biri de olabilir.
+    (yüz vektörü, yüz bulunan fotoğraf sayısı) döner.
     """
     embeddings = []
     for image in images:
@@ -83,13 +83,13 @@ def build_reference(images: list[np.ndarray]) -> tuple[np.ndarray, int]:
         if faces:
             embeddings.append(max(faces, key=lambda f: f.size).embedding)
     if not embeddings:
-        raise ValueError("Yukledigin fotograflarda yuz bulunamadi. Yuzunun net ve tam gorundugu, "
-                         "cok karanlik olmayan bir fotograf dene.")
+        raise ValueError("Yüklediğin fotoğraflarda yüz bulunamadı. Yüzünün net ve tam göründüğü, "
+                         "çok karanlık olmayan bir fotoğraf dene.")
     return average_embedding(embeddings), len(embeddings)
 
 
 if __name__ == "__main__":
-    # Hizli kontrol: python -m photo_finder.faces data/races/<yaris> [data/reference]
+    # Hızlı deneme için: python -m photo_finder.faces data/races/<yarış> [data/reference]
     from photo_finder.images import list_images, load_image
 
     race_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else config.RACES_DIR
@@ -99,9 +99,9 @@ if __name__ == "__main__":
     for path in list_images(race_dir):
         faces = detect_faces(load_image(path))
         if not faces:
-            print(f"{path.name}: yuz yok")
+            print(f"{path.name}: yüz yok")
             continue
         scores = cosine_similarity(reference, np.stack([f.embedding for f in faces]))
         best = float(scores.max())
         mark = "  <-- SEN" if best >= config.FACE_SIMILARITY_THRESHOLD else ""
-        print(f"{path.name}: {len(faces)} yuz, en yuksek benzerlik {best:.2f}{mark}")
+        print(f"{path.name}: {len(faces)} yüz, en yüksek benzerlik {best:.2f}{mark}")

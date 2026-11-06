@@ -1,0 +1,22 @@
+# theme.base bilerek boş bırakıldı. Uygulama bilgisayarın açık/koyu ayarını izliyor,
+# sağ üstteki menüden (Settings) de değiştirilebiliyor.
+[theme]
+baseRadius = "0.6rem"
+
+[theme.light]
+primaryColor = "#E4572E"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F5F3F0"
+textColor = "#1F1D1B"
+borderColor = "#E6E2DD"
+
+[theme.dark]
+primaryColor = "#FF7A50"
+backgroundColor = "#121417"
+secondaryBackgroundColor = "#1C1F24"
+textColor = "#ECEAE6"
+borderColor = "#2C3038"
+
+[server]
+# Sonuç ZIP'i tarayıcıya tek parça gidiyor, büyük arşivler sığsın diye sınırı yüksek tuttum (MB)
+maxMessageSize = 1000

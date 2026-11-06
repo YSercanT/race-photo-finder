@@ -1,6 +1,6 @@
 from photo_finder.bibs import BibReading, parse_bibs
 
-BOX = [[0, 0], [1, 0], [1, 1], [0, 1]]  # konum testlerde onemsiz
+BOX = [[0, 0], [1, 0], [1, 1], [0, 1]]  # kutunun konumu bu testlerde önemli değil
 
 
 def test_keeps_confident_numbers():

@@ -1,4 +1,4 @@
-"""Indeks uzerinde numara/yuz ile arama (hizli: model calistirmaz, sadece okur)."""
+"""Taranmış fotoğraflarda numara ve yüz araması. Model çalıştırmadığı için hızlı."""
 
 import re
 import sqlite3
@@ -15,14 +15,14 @@ from photo_finder.faces import cosine_similarity
 class Match:
     file_id: str
     bib_match: bool
-    face_score: float | None = None  # fotograftaki en benzer yuzun skoru; yuz aranmadiysa None
-    face_size: int | None = None     # o yuzun boyutu (piksel); kucukse arka planda yakalanmissin
+    face_score: float | None = None  # fotoğraftaki en benzer yüzün skoru, yüzle aranmadıysa None
+    face_size: int | None = None     # o yüzün boyutu, küçükse arka planda yakalanmışsın demek
 
 
 def best_faces(file_ids: list[str], sizes: list[int], scores: np.ndarray) -> dict[str, tuple[float, int]]:
-    """Yuz bazli skorlari fotograf bazina indirger: bir fotografta 5 yuz varsa en benzeri.
+    """Yüz başına skorları fotoğraf başına indirir. Fotoğrafta 5 yüz varsa en benzeri kalır.
 
-    Fotografin odaginda kim oldugu onemsiz; arka plandaki yuz de en benzer olabilir.
+    Fotoğrafın odağında kimin olduğu önemli değil, en benzer yüz arka plandaki de olabilir.
     """
     best: dict[str, tuple[float, int]] = {}
     for file_id, size, score in zip(file_ids, sizes, scores):
@@ -36,9 +36,9 @@ def search(conn: sqlite3.Connection, file_ids: Collection[str], bib: str | None 
            face_threshold: float = config.FACE_SIMILARITY_THRESHOLD,
            ocr_min_confidence: float = config.OCR_MIN_CONFIDENCE,
            min_face_size: int = config.FACE_MIN_SIZE) -> list[Match]:
-    """Secili fotograflar icinde numarasi VEYA yuzu eslesenler.
+    """Seçili fotoğraflar arasında numarası ya da yüzü eşleşenleri bulur.
 
-    Siralama: once ikisi de tutanlar, sonra numara, sonra yuz skoru.
+    Önce hem numarası hem yüzü tutanlar gelir, sonra numarayla bulunanlar, en son yüz skoruna göre diğerleri.
     """
     bib_ids: set[str] = set()
     if bib and (number := re.sub(r"\D", "", bib)):
@@ -59,3 +59,16 @@ def search(conn: sqlite3.Connection, file_ids: Collection[str], bib: str | None 
         not m.bib_match,
         -(m.face_score or 0),
     ))
+
+
+def together(results: dict[str, list[Match]]) -> list[str]:
+    """Aranan herkesin birlikte göründüğü fotoğrafları döndürür.
+
+    Sıralama ilk kişinin sonuçlarına göre, böylece en emin eşleşmeler yine üstte kalıyor.
+    Tek kişi aranıyorsa "birlikte" diye bir şey yok, boş liste döner.
+    """
+    if len(results) < 2:
+        return []
+    common = set.intersection(*({m.file_id for m in matches} for matches in results.values()))
+    first = next(iter(results.values()))
+    return [m.file_id for m in first if m.file_id in common]

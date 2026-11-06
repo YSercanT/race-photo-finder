@@ -33,7 +33,7 @@ class FakeResponse:
 
 
 class FakeSession:
-    """Drive API'yi taklit eder: {klasor_id: [sayfa1, sayfa2, ...]}"""
+    """Drive API'yi taklit ediyor: {klasör_id: [sayfa1, sayfa2, ...]}"""
 
     def __init__(self, tree, status=200):
         self.tree, self.status = tree, status
@@ -64,5 +64,5 @@ def test_lists_subfolders_and_pages():
 
 
 def test_forbidden_gives_friendly_error():
-    with pytest.raises(DriveError, match="paylasilmis"):
+    with pytest.raises(DriveError, match="paylaşılmış"):
         list_drive_images("root", "KEY", session=FakeSession({"root": [[]]}, status=403))

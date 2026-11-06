@@ -1,9 +1,10 @@
-"""SQLite indeksine sonuclari yazma ve okuma.
+"""Tarama sonuçlarını SQLite'a yazma ve okuma.
 
-Ilkeler:
-- Indeks fotograf bazli: hangi linkten/yaristan geldigi onemsiz, Drive dosya ID'si anahtar.
-  Ayni fotograf iki kez taranmaz; secim degisse de eski taramalar bosa gitmez.
-- Ham sonuclari sakla, filtreyi arama aninda uygula: esikler degisince yeniden tarama gerekmez.
+Her şey fotoğrafın Drive ID'sine göre tutuluyor, hangi linkten ya da yarıştan geldiği önemli
+değil. Böylece aynı fotoğraf iki kez taranmıyor, klasör seçimi değişse de eski taramalar boşa gitmiyor.
+
+Sonuçları eşik uygulamadan saklıyoruz, eşikleri arama sırasında uyguluyoruz. Eşik değişince
+yeniden taramaya gerek kalmıyor.
 """
 
 import sqlite3
@@ -21,9 +22,11 @@ EMBEDDING_DIM = 512
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS photos (
-    file_id TEXT PRIMARY KEY,       -- Drive dosya ID'si
-    name    TEXT NOT NULL,
-    folder  TEXT NOT NULL           -- alt klasor: CP / fotografci
+    file_id    TEXT PRIMARY KEY,    -- Drive'daki dosya ID'si
+    name       TEXT NOT NULL,
+    folder     TEXT NOT NULL,       -- alt klasör, örneğin fotoğrafçı ya da nokta adı
+    ocr_done   INTEGER NOT NULL DEFAULT 0,  -- numara okundu mu, normal modda bu adım atlanıyor
+    faces_done INTEGER NOT NULL DEFAULT 0   -- yüzler çıkarıldı mı
 );
 CREATE TABLE IF NOT EXISTS bibs (
     file_id    TEXT NOT NULL REFERENCES photos(file_id),
@@ -33,8 +36,8 @@ CREATE TABLE IF NOT EXISTS bibs (
 CREATE TABLE IF NOT EXISTS faces (
     file_id   TEXT NOT NULL REFERENCES photos(file_id),
     det_score REAL NOT NULL,
-    size      INTEGER NOT NULL,     -- yuzun kisa kenari (piksel); kucukse arka planda
-    embedding BLOB NOT NULL         -- 512 x float32 = 2048 bayt
+    size      INTEGER NOT NULL,     -- yüzün kısa kenarı, küçükse arka planda
+    embedding BLOB NOT NULL         -- 512 tane float32, yani 2048 bayt
 );
 CREATE INDEX IF NOT EXISTS idx_bibs_file ON bibs(file_id);
 CREATE INDEX IF NOT EXISTS idx_faces_file ON faces(file_id);
@@ -42,54 +45,87 @@ CREATE INDEX IF NOT EXISTS idx_faces_file ON faces(file_id);
 
 
 def connect(path: Path | str = config.INDEX_DB, timeout: float = 5.0) -> sqlite3.Connection:
-    """Veritabanina baglanir.
+    """Veritabanına bağlanır.
 
-    isolation_level=None (autocommit): Python'un sqlite3 modulu varsayilan olarak her yazmadan once
-    sessizce transaction acar ve commit edilene kadar kilit tutar. Streamlit her rerun'da yeni
-    baglanti acip eskisini acik biraktigi icin, eski baglantinin unutulmus transaction'i yeni
-    baglantinin yazmasini kilitliyordu ('database is locked'). Artik transaction'lari sadece
-    save_photo'da, elle aciyoruz.
-    WAL modu: okuyanlar yazani, yazan okuyanlari beklemez.
+    isolation_level=None ile autocommit modunda açıyoruz. Python'un sqlite3 modülü normalde her
+    yazmadan önce sessizce transaction açıp commit edilene kadar kilidi tutuyor. Streamlit her
+    yenilemede yeni bağlantı açıyor ve eskisi açık kalıyor, eski bağlantıda unutulan transaction
+    da yeni yazmaları kilitliyordu ("database is locked"). O yüzden transaction'ı artık sadece
+    save_photo'da kendimiz açıyoruz. WAL modunda da okuyan ve yazan birbirini beklemiyor.
     """
     if str(path) != ":memory:":
         Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, timeout=timeout, isolation_level=None)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
 
 
-def _set_scope(conn: sqlite3.Connection, file_ids: Iterable[str]) -> None:
-    """Sorgulari secili fotograflarla sinirlamak icin gecici tablo.
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Eski veritabanlarına yeni sütunları ekler.
 
-    `WHERE file_id IN (?, ?, ...)` 20.000 parametreyle calismaz; gecici tablo + JOIN calisir
-    ve indeks sayesinde hizlidir. TEMP tablo sadece bu baglantida yasar, diske yazilmaz.
+    Adımları ayrı takip etmeye başlamadan önce taranan fotoğraflar hem OCR'dan hem yüz
+    analizinden geçmişti, o yüzden eski satırlar "ikisi de yapıldı" (1) sayılıyor.
+    """
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(photos)")}
+    for column in ("ocr_done", "faces_done"):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE photos ADD COLUMN {column} INTEGER NOT NULL DEFAULT 1")
+
+
+def _set_scope(conn: sqlite3.Connection, file_ids: Iterable[str]) -> None:
+    """Sorguları seçili fotoğraflarla sınırlamak için geçici bir tablo doldurur.
+
+    `WHERE file_id IN (?, ?, ...)` 20 bin değerle çalışmıyor, SQLite'ın parametre sınırına takılıyor.
+    Geçici tablo ve JOIN ile sınır yok, indeks sayesinde de hızlı. TEMP tablo diske yazılmıyor.
     """
     conn.execute("CREATE TEMP TABLE IF NOT EXISTS scope (file_id TEXT PRIMARY KEY)")
     conn.execute("DELETE FROM scope")
     conn.executemany("INSERT OR IGNORE INTO scope VALUES (?)", ((fid,) for fid in file_ids))
 
 
-def processed_ids(conn: sqlite3.Connection, file_ids: Iterable[str]) -> set[str]:
-    """Verilen fotograflardan hangileri daha once taranmis?"""
+def scan_status(conn: sqlite3.Connection, file_ids: Iterable[str]) -> dict[str, tuple[bool, bool]]:
+    """Daha önce görülen fotoğraflar için {file_id: (ocr_done, faces_done)}. Hiç görülmeyenler listede yok."""
     _set_scope(conn, file_ids)
-    return {fid for (fid,) in conn.execute("SELECT file_id FROM photos JOIN scope USING (file_id)")}
+    rows = conn.execute("SELECT file_id, ocr_done, faces_done FROM photos JOIN scope USING (file_id)")
+    return {fid: (bool(ocr), bool(fc)) for fid, ocr, fc in rows}
 
 
-def save_photo(conn: sqlite3.Connection, file: DriveFile, bibs: list[BibReading], faces: list[Face]) -> None:
-    """Bir fotografin tum sonuclarini tek transaction'da yazar: ya hepsi ya hicbiri.
+def processed_ids(conn: sqlite3.Connection, file_ids: Iterable[str], with_ocr: bool = True) -> set[str]:
+    """Verilen fotoğraflardan hangilerinin bu mod için taraması bitmiş?
 
-    Tarama yarida kesilirse yarim kayit kalmaz; fotograf "islenmemis" sayilip tekrar islenir.
+    Yarış modunda (with_ocr=True) hem numara hem yüz gerekiyor, normal modda sadece yüz.
     """
-    conn.execute("BEGIN IMMEDIATE")  # yazma kilidini en basta al
+    return {fid for fid, (ocr, fc) in scan_status(conn, file_ids).items() if fc and (ocr or not with_ocr)}
+
+
+def save_photo(conn: sqlite3.Connection, file: DriveFile, bibs: list[BibReading] | None,
+               faces: list[Face] | None) -> None:
+    """Bir fotoğrafın sonuçlarını tek transaction'da yazar, yani ya hepsi yazılır ya hiçbiri.
+
+    `None` gelirse o adım bu sefer çalışmamış demek, varsa eski sonuç kalıyor. Mesela normal
+    modda taranmış bir fotoğraf yarış modunda açılınca sadece OCR çalışıyor, yüzler baştan
+    hesaplanmıyor. Tarama yarıda kesilirse yarım kayıt kalmıyor, fotoğraf sonra yeniden işleniyor.
+    """
+    conn.execute("BEGIN IMMEDIATE")  # yazma kilidini en başta alıyoruz
     try:
-        conn.execute("DELETE FROM bibs WHERE file_id = ?", (file.id,))
-        conn.execute("DELETE FROM faces WHERE file_id = ?", (file.id,))
-        conn.execute("INSERT OR REPLACE INTO photos VALUES (?, ?, ?)", (file.id, file.name, file.folder))
-        conn.executemany("INSERT INTO bibs VALUES (?, ?, ?)",
-                         [(file.id, b.number, b.confidence) for b in bibs])
-        conn.executemany("INSERT INTO faces VALUES (?, ?, ?, ?)",
-                         [(file.id, f.det_score, f.size, f.embedding.astype(np.float32).tobytes()) for f in faces])
+        conn.execute(
+            """INSERT INTO photos (file_id, name, folder) VALUES (?, ?, ?)
+               ON CONFLICT (file_id) DO UPDATE SET name = excluded.name, folder = excluded.folder""",
+            (file.id, file.name, file.folder),
+        )
+        if bibs is not None:
+            conn.execute("DELETE FROM bibs WHERE file_id = ?", (file.id,))
+            conn.executemany("INSERT INTO bibs VALUES (?, ?, ?)",
+                             [(file.id, b.number, b.confidence) for b in bibs])
+            conn.execute("UPDATE photos SET ocr_done = 1 WHERE file_id = ?", (file.id,))
+        if faces is not None:
+            conn.execute("DELETE FROM faces WHERE file_id = ?", (file.id,))
+            conn.executemany("INSERT INTO faces VALUES (?, ?, ?, ?)",
+                             [(file.id, f.det_score, f.size, f.embedding.astype(np.float32).tobytes())
+                              for f in faces])
+            conn.execute("UPDATE photos SET faces_done = 1 WHERE file_id = ?", (file.id,))
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
@@ -109,7 +145,7 @@ def photos_with_bib(conn: sqlite3.Connection, file_ids: Iterable[str], number: s
 
 def load_faces(conn: sqlite3.Connection, file_ids: Iterable[str],
                min_size: int = 0) -> tuple[list[str], list[int], np.ndarray]:
-    """Secili fotograflardaki yuzleri tek matris olarak dondurur: (file_id'ler, boyutlar, (N, 512))."""
+    """Seçili fotoğraflardaki yüzleri tek matris olarak döndürür: (file_id'ler, boyutlar, (N, 512))."""
     _set_scope(conn, file_ids)
     rows = conn.execute(
         "SELECT file_id, size, embedding FROM faces JOIN scope USING (file_id) WHERE size >= ?", (min_size,)

@@ -22,14 +22,14 @@ def face(embedding, size=100):
 @pytest.fixture
 def conn():
     conn = database.connect(":memory:")
-    # p1: numaram + yuzum, p2: sadece numaram (dusuk guven), p3: sadece yuzum, p4: baska biri
-    # x: secili olmayan (baska yaris/klasor) fotograf; aramaya hic girmemeli
+    # p1'de numaram da yüzüm de var, p2'de sadece numaram (düşük güvenle), p3'te sadece yüzüm, p4'te başka biri
+    # x seçili olmayan bir fotoğraf, aramaya hiç girmemeli
     database.save_photo(conn, DriveFile("p1", "1.jpg", "CP1"), [BibReading("1234", 0.9)], [face(ME)])
     database.save_photo(conn, DriveFile("p2", "2.jpg", "CP1"), [BibReading("1234", 0.3)], [])
     database.save_photo(conn, DriveFile("p3", "3.jpg", "CP2"), [], [face(OTHER), face(ME)])
     database.save_photo(conn, DriveFile("p4", "4.jpg", "CP2"), [BibReading("999", 0.9)], [face(OTHER)])
     database.save_photo(conn, DriveFile("x", "x.jpg", ""), [BibReading("1234", 0.9)], [face(ME)])
-    # p5: onde baskasi (buyuk yuz), ben arkada kucuk yuzum
+    # p5'te önde başkası var, ben arkada küçük kalmışım
     database.save_photo(conn, DriveFile("p5", "5.jpg", "Start"), [], [face(OTHER, 300), face(ME, 25)])
     return conn
 
@@ -74,7 +74,7 @@ def test_processed_ids_only_reports_given_photos(conn):
 
 
 def test_scope_handles_many_ids(conn):
-    many = SELECTED + [f"fake{i}" for i in range(40_000)]  # SQLite parametre sinirini asar
+    many = SELECTED + [f"fake{i}" for i in range(40_000)]  # SQLite'ın parametre sınırını aşıyor
     assert ids(search.search(conn, many, bib="1234", ocr_min_confidence=0.5)) == ["p1"]
 
 
@@ -83,7 +83,7 @@ def test_background_face_found_only_when_small_faces_included(conn):
     assert "p5" not in ids(without)
     with_bg = search.search(conn, SELECTED, reference=ME, face_threshold=0.5, min_face_size=20)
     p5 = next(m for m in with_bg if m.file_id == "p5")
-    assert p5.face_score == pytest.approx(1.0)  # ondeki yabanci degil, arkadaki ben
+    assert p5.face_score == pytest.approx(1.0)  # eşleşen öndeki yabancı değil, arkadaki ben
     assert p5.face_size == 25
 
 
@@ -93,11 +93,41 @@ def test_bib_only_match_has_no_face_info(conn):
 
 
 def test_old_connection_does_not_block_writes(tmp_path):
-    """Streamlit her rerun'da yeni baglanti acar; eskisi acik kalir. Okuma yapmis eski bir
-    baglanti, yenisinin yazmasini kilitlememeli (eskiden: 'database is locked')."""
+    """Streamlit her yenilemede yeni bağlantı açıyor, eskisi açık kalıyor. Okuma yapmış eski bir
+    bağlantı yenisinin yazmasını kilitlememeli. Eskiden burada 'database is locked' alıyorduk."""
     path = tmp_path / "index.db"
     old = database.connect(path)
-    database.processed_ids(old, ["p1"])  # eski rerun: okudu, baglanti acik kaldi
+    database.processed_ids(old, ["p1"])  # önceki yenileme okudu ve bağlantıyı açık bıraktı
     new = database.connect(path, timeout=0.5)
     database.save_photo(new, DriveFile("p1", "1.jpg", ""), [BibReading("1234", 0.9)], [])
     assert database.processed_ids(old, ["p1"]) == {"p1"}
+
+
+def test_together_returns_photos_with_everyone_in_first_persons_order():
+    me = [search.Match("a", True, 0.9), search.Match("b", False, 0.5), search.Match("c", False, 0.4)]
+    partner = [search.Match("c", False, 0.7), search.Match("a", False, 0.6)]
+    assert search.together({"ben": me, "nisanlim": partner}) == ["a", "c"]
+    assert search.together({"ben": me}) == []
+    assert search.together({"ben": me, "nisanlim": partner, "arkadas": [search.Match("x", True)]}) == []
+
+
+def test_scan_modes_track_steps_separately(tmp_path):
+    conn = database.connect(tmp_path / "steps.db")
+    photo = DriveFile("p", "p.jpg", "")
+    database.save_photo(conn, photo, None, [face(ME)])          # normal mod, sadece yüz
+    assert database.processed_ids(conn, ["p"], with_ocr=False) == {"p"}
+    assert database.processed_ids(conn, ["p"], with_ocr=True) == set()
+    database.save_photo(conn, photo, [BibReading("42", 0.9)], None)  # sonra yarış modu, sadece OCR
+    assert database.processed_ids(conn, ["p"], with_ocr=True) == {"p"}
+    assert len(database.load_faces(conn, ["p"])[0]) == 1        # yüzler silinmemiş olmalı
+
+
+def test_old_database_is_migrated_as_fully_scanned(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript("CREATE TABLE photos (file_id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT NOT NULL);"
+                      "INSERT INTO photos VALUES ('p', 'p.jpg', '');")
+    old.commit(); old.close()
+    conn = database.connect(path)
+    assert database.scan_status(conn, ["p"]) == {"p": (True, True)}

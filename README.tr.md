@@ -1,22 +1,22 @@
 # Race Photo Finder
 
-Binlerce yarış fotoğrafı arasından kendi fotoğraflarını göğüs numaranla, yüzünle ya da ikisiyle bul.
+Yarış fotoğraflarında seni göğüs numarandan, yüzünden ya da ikisinden birden bulan küçük bir araç.
 
 [English](README.md)
 
-Durum: geliştirme aşamasında. Akışın tamamı çalışıyor (Google Drive -> OCR + yüz tanıma -> arama arayüzü), ama henüz düzgün bir değerlendirme yapmadım. Bu yüzden burada doğruluk sonucu yok, sıradaki adım o.
+Proje hâlâ geliştiriliyor. Drive linkinden arama sonuçlarına kadar her şey çalışıyor ama henüz düzgün bir değerlendirme yapmadım, o yüzden burada doğruluk sonucu yok. Sıradaki işim o.
 
-## Neden
+## Neden yaptım
 
-Patika koşularına ve yarı maratonlara katılıyorum. Her yarıştan sonra organizatörler birkaç bin fotoğrafı Google Drive'a koyuyor ve kendini bulmak için hepsine tek tek bakman gerekiyor. Her yarış klasörleri farklı düzenliyor. Test ettiğim yarışlardan örnekler:
+Patika koşularına ve yarı maratonlara katılıyorum. Her yarıştan sonra organizatörler birkaç bin fotoğrafı bir Google Drive klasörüne atıyor ve kendini bulmak için hepsine tek tek bakman gerekiyor. Üstelik her yarış klasörlerini kendine göre düzenliyor. Denediğim yarışlar şöyleydi:
 
-- tek bir düz klasörde ~1.400 fotoğraf
-- 3 ayrı linke bölünmüş tek bir yarış (expo, yarı maraton, karışık), toplam ~1.200 fotoğraf
-- fotoğrafçı / gün / kontrol noktası şeklinde iç içe klasörler, 79 klasörde ~19.500 fotoğraf
+- tek klasörde yaklaşık 1.400 fotoğraf
+- üç ayrı linke bölünmüş bir yarış (expo, yarı maraton, karışık), toplam 1.200 civarı fotoğraf
+- fotoğrafçı / gün / kontrol noktası diye iç içe giden klasörler, 79 klasörde yaklaşık 19.500 fotoğraf
 
-Bu yüzden araç birden fazla link kabul etmeli, her derinlikteki klasörleri gezebilmeli ve sadece işine yarayan klasörleri (kendi mesafen, günün, finiş vb.) seçmene izin vermeli.
+Bu yüzden aracın birden fazla linkle, her derinlikteki klasörle başa çıkması ve sadece işine yarayan klasörleri (kendi mesafen, finiş gibi) seçmene izin vermesi gerekiyordu.
 
-Sadece göğüs numarasıyla aramak yetmiyor: numara su yeleğinin ya da yağmurluğun altında kalıyor, katlanıyor ya da okunamayacak kadar uzakta oluyor. Sadece yüzle aramak da yetmiyor: güneş gözlüğü, şapka, koşarken aşağı bakmak. O yüzden ikisini birlikte kullanıyorum, biri tutarsa fotoğraf geliyor.
+Sadece göğüs numarası yetmiyor. Numara su yeleğinin ya da yağmurluğun altında kalıyor, katlanıyor ya da okunamayacak kadar uzakta oluyor. Sadece yüz de yetmiyor: güneş gözlüğü, şapka, koşarken yere bakan kafalar. Ben ikisini birlikte kullanıyorum, biri tutarsa fotoğraf geliyor.
 
 ## Nasıl çalışıyor
 
@@ -34,88 +34,87 @@ flowchart LR
     G --> I --> K["Sonuçlar"]
 ```
 
-İki ayrı adım var.
+İki kısım var. Tarama yavaş olanı ve her fotoğraf için bir kez çalışıyor: fotoğraf belleğe alınıyor, numaralar ve yüzler çıkarılıp SQLite'a kaydediliyor, sonra fotoğraf atılıyor. Diske hiçbir şey yazılmıyor.
 
-İndeksleme yavaş olan kısım ve her fotoğraf için bir kez yapılıyor. Her fotoğraf belleğe indiriliyor, numaralar ve yüzler çıkarılıp SQLite'a kaydediliyor, sonra fotoğraf atılıyor. Diske hiçbir şey kaydedilmiyor.
-
-Arama hızlı ve istediğin kadar tekrar edebilirsin. Numara araması basit bir SQL sorgusu. Yüz aramasında selfie'nin embedding'i çıkarılıyor ve kayıtlı tüm yüz embedding'leriyle tek bir numpy matris çarpımıyla karşılaştırılıyor.
+Arama hızlı, istediğin kadar tekrarlayabilirsin. Numara aramak basit bir SQL sorgusu. Yüz için uygulama selfie'ni bir vektöre çeviriyor ve kayıtlı bütün yüzlerle tek bir numpy matris çarpımında karşılaştırıyor.
 
 ## Neler yapabiliyor
 
-- Aynı yarış için bir veya birden fazla Drive linki alabiliyor.
-- Klasörleri fotoğrafçıya göre gruplu gösteriyor, anahtar kelimeyle toplu seçim yapılabiliyor. Eşleştirme Türkçe karakter, boşluk ve tireden etkilenmiyor: `odul` yazınca `ÖDÜL TÖRENİ`, `21k` yazınca `21 K` bulunuyor.
-- Numarayla, selfie ile ya da ikisiyle arayabiliyor. Her sonuçta numarayla mı, yüzle mi (skoruyla) yoksa ikisiyle mi eşleştiği yazıyor.
-- Başkasının fotoğrafında arka planda kalmışsan da buluyor (start, expo, finiş).
-- Aynı fotoğrafı iki kez taramıyor. Klasör seçimini değiştirebilirsin, tarama yarıda kalırsa kaldığı yerden devam ediyor.
-- Yüz eşiği, OCR güveni ve arka plan ayarı yeniden tarama gerektirmeden değiştirilebiliyor.
-- Tarama sırasında ilerlemeyi, kalan süreyi ve hataları gösteriyor.
+İki modu var. Yarış modu göğüs numarası ve yüzü birlikte kullanıyor. Normal mod sadece yüze bakıyor; düğün, gezi ya da herhangi bir etkinlik albümü için uygun. OCR'ı atladığı için tarama 2-3 kat daha hızlı.
+
+Aynı anda birden fazla kişiyi arayabilirsin, mesela bir arkadaş grubunu ya da koşu kulübünü. Her kişinin kendi sekmesi oluyor, bir de herkesin aynı karede olduğu fotoğrafları gösteren "Birlikte" sekmesi var. Sonuçları orijinal fotoğraflardan oluşan bir ZIP olarak indirebiliyorsun.
+
+Bunların dışında:
+
+- aynı etkinlik için birden fazla Drive linki alabiliyor
+- klasörleri fotoğrafçıya göre grupluyor ve anahtar kelimeyle toplu seçime izin veriyor. Türkçe karakter, boşluk ve tire fark etmiyor; `odul` yazınca `ÖDÜL TÖRENİ`, `21k` yazınca `21 K` bulunuyor
+- her fotoğrafın neden eşleştiğini gösteriyor (numara, skoruyla birlikte yüz, ya da ikisi)
+- başkasının fotoğrafında arka planda kalmışsan da buluyor
+- aynı fotoğrafı iki kez taramıyor. Klasör seçimini değiştirebilir, taramayı yarıda kesebilirsin, kaldığı yerden devam ediyor. Normal modda taranmış bir fotoğraf yarış moduna geçince sadece OCR'dan geçiyor
+- eşik ayarları yeniden tarama gerektirmeden anında uygulanıyor
+- tarama sırasında ilerlemeyi, kalan süreyi ve hataları gösteriyor
+- açık ve koyu tema var, bilgisayarının ayarını izliyor
 
 ## Tasarım kararları
 
-Eğitim yok, sadece hazır modeller. İlk aklıma gelen iki veri seti toplayıp bir yüz modeli ve bir rakam modeli eğitmekti, ama bu problem için uygun değil. Buradaki yüz tanıma open-set bir problem: model beni hiç görmedi ve binlerce koşucu için etiket yok. ArcFace embedding'leri ve bir benzerlik eşiği bunu doğrudan çözüyor. MNIST tarzı bir rakam modeli de işe yaramıyor, çünkü numaranın okunmadan önce kalabalık bir fotoğrafın içinde bulunması gerekiyor (sahne içi metin tespiti). Ayarlamam gereken tek şey eşikler.
+Model eğitmedim. İlk aklıma gelen iki veri seti toplayıp bir yüz modeli ve bir rakam modeli eğitmekti, ama bu yanlış yaklaşım çıktı. Buradaki yüz tanıma open-set bir problem: model beni hiç görmedi ve binlerce koşucuyu kimse etiketlemedi. ArcFace embedding'leri ve bir benzerlik eşiği bunu doğrudan çözüyor. MNIST tarzı bir rakam modeli de işe yaramıyor, çünkü numaranın okunmadan önce kalabalık bir fotoğrafın içinde bulunması gerekiyor. Sonunda ayarlanacak tek şey birkaç eşik değeri kaldı.
 
-Yüzler için InsightFace (ArcFace, `buffalo_l`), çünkü yandan çekimlerde ve hareket bulanıklığında dlib tabanlı `face_recognition`'dan daha iyi. Numaralar için EasyOCR, sadece rakam kabul edecek şekilde ayarlı, böylece O/0, I/1, S/5 karışmıyor.
+Yüzler için InsightFace (ArcFace, `buffalo_l`) kullanıyorum, yandan çekimlerde ve hareket bulanıklığında dlib tabanlı `face_recognition`'dan daha iyi. Numaralar için EasyOCR'a sadece rakam okumasını söylüyorum, böylece O ile 0, I ile 1, S ile 5 karışmıyor.
 
-PostgreSQL yerine SQLite. Tek kullanıcılı, yerelde çalışan bir uygulama ve yarış başına 15 bin civarı yüz var. Benzerlik araması veritabanında değil numpy'da yapılıyor. Veritabanı kodunun hepsi `database.py`'de, yani ileride çok kullanıcılı bir servise dönerse PostgreSQL + pgvector'e geçmek tek dosyayı değiştirmek demek.
+PostgreSQL yerine SQLite seçtim. Tek kullanıcı var, yerelde çalışıyor ve yarış başına 15 bin civarı yüz var. Benzerlik araması zaten numpy'da yapılıyor. Veritabanı kodunun hepsi `database.py`'de, yani bir gün çok kullanıcılı bir servise dönerse pgvector'lü PostgreSQL'e geçmek tek dosyayı değiştirmek demek.
 
-OAuth ya da sayfa kazıma yerine Drive API anahtarı. API anahtarı herhangi bir açık klasörü okuyabiliyor ve uygulamayı çalıştıran kişi bir kez ayarlıyor. OAuth sadece özel dosyalar için gerekli ve onu kullanan herkese açık uygulamalar için Google güvenlik incelemesi istiyor. `gdown` ile kazıma ise klasör başına 50 dosya civarında takılıyor.
+Drive'a bir API anahtarıyla bağlanıyorum. Anahtar herhangi bir açık klasörü okuyabiliyor ve sadece uygulamayı çalıştıran kişinin bir kez ayarlaması yetiyor. OAuth sadece özel dosyalar için gerekli ve onu kullanan herkese açık uygulamalardan Google güvenlik incelemesi istiyor. `gdown` ile kazıma ise klasör başına 50 dosya civarında takılıyor.
 
-Orijinal yerine Drive'ın 2048 piksellik sürümünü indirmek. Modeller zaten 2048 pikselden fazlasını kullanmıyor. Ölçtüğümde fotoğraf başına yaklaşık 6 kat daha az veri çıktı (0.82 MB'a karşı 5.15 MB). Küçük sürüm yoksa orijinali indiriyor.
+Orijinal yerine 2048 piksellik sürümü indiriyorum. Modeller zaten 2048 pikselden fazlasına bakmıyor. Drive her fotoğrafın küçük bir sürümünü hazır tutuyor; ölçtüğümde fotoğraf başına yaklaşık 6 kat daha az veri çıktı (0.82 MB'a karşı 5.15 MB). Küçük sürüm yoksa orijinal iniyor.
 
-Ham sonuçları saklayıp filtreyi arama anında uygulamak. OCR okumaları güven eşiği olmadan, yüzler 20 piksele kadar kaydediliyor. Eşiklerin hepsi arama sırasında uygulanıyor, yani değiştirmek yeniden tarama gerektirmiyor.
+Ham sonuçları saklıyorum. OCR okumaları güven eşiği olmadan, yüzler 20 piksele kadar kaydediliyor. Eşikler sadece arama sırasında uygulanıyor, yani ayarlarla oynamak hiçbir zaman yeniden tarama gerektirmiyor.
 
-VE yerine VEYA. Kendi fotoğraflarından birini kaçırmak, fazladan bir yabancının fotoğrafını görmekten daha kötü. Yani burada recall precision'dan önemli. Hem numarası hem yüzü tutan fotoğraflar en üstte gösteriliyor.
+Arama VE değil VEYA mantığıyla çalışıyor. Kendi fotoğraflarından birini kaçırmak, fazladan bir yabancı görmekten daha kötü, yani burada recall precision'dan önemli. Hem numarası hem yüzü tutan fotoğraflar en üstte listeleniyor.
 
-Değerlendirmede dev/test bölmesi rastgele değil yarışa göre yapılacak. Aynı yarışın fotoğraflarında ışık, kıyafet ve seri çekimler ortak, rastgele bölme veri sızıntısı yaratır.
+Değerlendirmeyi yaptığımda dev/test bölmesi yarışa göre olacak. Aynı yarışın fotoğraflarında ışık, kıyafet ve seri çekimler ortak, rastgele bölersem veri sızar.
 
 ## Karşılaştığım sorunlar
 
-İndirme hızı. Her aşamayı ayrı ayrı ölçtüğümde en yavaş kısmın fotoğrafları tek tek indirmek olduğunu gördüm (~1.2 sn/foto). Mevcut fotoğraf işlenirken sıradakileri indiren bir thread havuzu ekledim, süre ~0.15 sn/fotoya düştü. Bellekte bekleyen fotoğraf sayısı sınırlı, hızlı bir indirme RAM'i dolduramıyor.
+İndirme yavaştı. Her adımı ayrı ayrı ölçtüğümde fotoğrafları tek tek indirmenin (fotoğraf başına 1.2 sn kadar) en yavaş kısım olduğunu gördüm. Artık bir thread havuzu, mevcut fotoğraf işlenirken sıradakileri indiriyor ve süre 0.15 sn civarına indi. Bellekte bekleyen fotoğraf sayısının bir sınırı var, hızlı bir bağlantı RAM'i dolduramıyor.
 
-Sadece Streamlit içinde çıkan `database is locked`. Bir tarama fotoğraf başına ~6.7 sn sürüyordu ve hiçbir şey kaydetmiyordu. Meğer Python'un `sqlite3` modülü yazmadan önce sessizce bir transaction açıyor ve commit edilene kadar kilidi tutuyormuş. Streamlit her rerun'da yeni bağlantı açıyor ve eskiler açık kalıyor. Eskilerden birindeki unutulmuş transaction her yazmayı 5 saniyelik zaman aşımına kadar bekletiyordu. Hatalar sadece tarama bitince gösterildiği için bir süre fark edilmedi. Test betiklerimde hiç çıkmadı, çünkü orada tek bağlantı vardı. Autocommit modu, sadece yazma işlemlerinin etrafında açılan transaction'lar ve WAL ile düzelttim. Artık kilidi yeniden üreten bir test var ve hatalar tarama sırasında gösteriliyor.
+Sadece Streamlit'te çıkan bir `database is locked` hatası yaşadım. Bir tarama fotoğraf başına 6.7 sn ile sürünüyordu ve hiçbir şey kaydetmiyordu. Meğer Python'un `sqlite3` modülü yazmadan önce sessizce bir transaction açıyor ve commit edilene kadar kilidi tutuyormuş. Streamlit her yenilemede yeni bir bağlantı açıyor, eskiler de açık kalıyor. Önceki bir yenilemeden kalan unutulmuş transaction her yazmayı 5 saniyelik zaman aşımına kadar bekletiyordu. Hatalar sadece tarama bitince gösterildiği için bir süre kimse fark etmedi. Test betiklerimde hiç çıkmadı, çünkü orada tek bağlantı vardı. Autocommit modu, sadece yazma işlemlerinin etrafında açılan transaction'lar ve WAL ile düzelttim. Artık kilidi yeniden üreten bir test var ve hatalar tarama sırasında ekrana geliyor.
 
-Bir durumu düzeltirken başka birini bozmak. Arka plandaki küçük yüzleri yakalamak için yüz tespit boyutunu 640'tan 1024'e çıkardım, bu sefer yakın çekim selfie'lerde yüz bulamamaya başladı, çünkü yüz o ölçek için fazla büyüktü. Artık iki ölçekte tespit yapıyor (yakın çekimler için 128, uzaktakiler için 1024) ve gerçek modeli yakın çekim bir fotoğrafta çalıştıran bir test var.
+Bir şeyi düzeltirken başka bir şeyi bozdum. Arka plandaki küçük yüzleri yakalamak için yüz bulucunun girdi boyutunu 640'tan 1024'e çıkardım, bu sefer yakın çekim selfie'lerde yüz bulamamaya başladı, çünkü yüz o ölçek için fazla büyüktü. Şimdi iki ölçekte bakıyor (yakın çekimler için 128, uzaktakiler için 1024) ve bu tekrar olmasın diye gerçek modeli yakın çekim bir fotoğrafta çalıştıran bir test var.
 
-SQLite parametre sınırı. `WHERE id IN (...)` 32 bin civarı değerden sonra çalışmıyor, bir yarışta ise ~20 bin fotoğraf vardı. Seçili ID'ler artık geçici bir tabloya yazılıp join ediliyor (40 bin ID ile test edildi).
+SQLite'ın parametre sınırına takıldım. `WHERE id IN (...)` 32 bin değeri aşınca çalışmıyor, tek bir yarışta ise 20 bine yakın fotoğraf vardı. Seçili ID'ler artık geçici bir tabloya yazılıp join ediliyor. 40 bin ID ile denedim.
 
-Daha küçükleri:
-- Streamlit'te açılır panel her tıklamada kapanıyordu, çünkü başlığında bir sayaç vardı ve Streamlit widget'ları başlıklarından tanıyor.
-- Kalan süre başta 4 saat gösteriyordu, çünkü model yükleme süresi de hesaba katılıyordu. Modeller artık sayaçtan önce yükleniyor ve tahmin son 30 fotoğrafa göre yapılıyor.
-- `str.lower()` Türkçe İ ve ı harflerini doğru çevirmiyor.
-- Drive bazı dosya adlarını Unicode NFD biçiminde döndürüyor.
-
-EasyOCR PyTorch üzerinden GPU'da çalışıyor. InsightFace şimdilik CPU'da (ONNX Runtime) çalışıyor. Yeterince hızlı ve çok yeni bir GPU'da ONNX için CUDA kurmakla uğraşmaya henüz değmedi.
+Birkaç küçük sorun daha oldu. Streamlit'te bir açılır panel her tıklamada kapanıyordu, çünkü başlığında bir sayaç vardı ve Streamlit widget'ları etiketlerinden tanıyor. Aynısı sonra örnek metni moda göre değişen bir yazı kutusunda tekrar çıktı, mod değişince yazdığın siliniyordu. İkisini de sabit bir `key` vererek çözdüm. Kalan süre başta 4 saat gösteriyordu, çünkü model yükleme süresi de hesaba giriyordu; artık modeller sayaç başlamadan yükleniyor ve tahmin son 30 fotoğrafa göre yapılıyor. Bir de iki Unicode sürprizi: `str.lower()` Türkçe İ ve ı harflerini yanlış çeviriyor, Drive da bazı dosya adlarını NFD biçiminde döndürüyor.
 
 ## Gizlilik
 
 Selfie'ler hiçbir zaman kaydedilmiyor. Bellekte işleniyor ve aramadan sonra atılıyor.
 
-Yüz embedding'leri biyometrik veri sayılıyor (KVKK / GDPR). Bu yüzden indeks benim bilgisayarımda kalıyor ve `.gitignore`'da. Bu repoda hiçbir koşucunun fotoğrafı ya da embedding'i yok.
+Yüz embedding'leri KVKK ve GDPR'a göre biyometrik veri sayılıyor. Bu yüzden indeks benim bilgisayarımda kalıyor ve `.gitignore`'da. Bu repoda hiçbir koşucunun fotoğrafı ya da embedding'i yok.
 
-Sadece herkese açık Drive klasörleri okunuyor, API anahtarı da sadece Drive API ile sınırlı.
+Uygulama sadece herkese açık Drive klasörlerini okuyor ve API anahtarı sadece Drive API ile sınırlı.
 
 ## Kurulum
 
-Python 3.12 ve Drive API'si açık bir Google Cloud API anahtarı gerekiyor. NVIDIA GPU isteğe bağlı (OCR için kullanılıyor).
+Python 3.12 ve Drive API'si açık bir Google Cloud API anahtarı gerekiyor. NVIDIA ekran kartı OCR'ı hızlandırır ama CPU ile de çalışır sistem  çok  şart değil.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-local.txt     # PyTorch dahil, birkaç GB
+pip install -r requirements-local.txt     # PyTorch da kuruluyor, birkaç GB
 
 mkdir -p .streamlit
-echo 'GOOGLE_API_KEY = "anahtarin"' > .streamlit/secrets.toml   # git'e girmez
+echo 'GOOGLE_API_KEY = "anahtarin"' > .streamlit/secrets.toml   # git'e girmiyor
 
 streamlit run app.py
 ```
 
-API anahtarı için: [Google Cloud Console](https://console.cloud.google.com) -> yeni proje -> Google Drive API'yi etkinleştir -> Credentials -> Create credentials -> API key, sonra anahtarı Drive API ile sınırla.
+Anahtar almak için [Google Cloud Console](https://console.cloud.google.com)'da bir proje oluştur, Google Drive API'yi etkinleştir, sonra Credentials kısmından bir API anahtarı oluştur. Anahtarı sadece Drive API ile sınırlamak iyi olur.
 
-OCR ve yüz modelleri (~400 MB) ilk kullanımda iniyor.
+OCR ve yüz modelleri (yaklaşık 400 MB) ilk taramada iniyor.
 
-Testler:
+Testleri çalıştırmak için:
 
 ```bash
-pytest    # gerçek yüz modeline ihtiyaç duyan testler, model inmemişse atlanır
+pytest    # gerçek yüz modeli gerektiren testler, model henüz inmemişse atlanıyor
 ```
 
 ## Proje yapısı
@@ -127,45 +126,24 @@ photo_finder/
 ├── download.py         Drive klasörlerini listeleme ve belleğe indirme
 ├── images.py           resim okuma (EXIF yönü, küçültme)
 ├── bibs.py             EasyOCR ile numara okuma
-├── faces.py            yüz tespiti, embedding, benzerlik
+├── faces.py            yüz bulma, embedding, benzerlik
 ├── database.py         SQLite indeksi
 ├── indexer.py          önden indirmeli tarama
 ├── search.py           numara / yüz araması ve sıralama
 ├── folders.py          klasör gruplama ve anahtar kelime eşleştirme
-└── evaluate.py         (henüz yapılmadı) precision/recall, eşik seçimi
+└── evaluate.py         precision/recall ve eşik seçimi (henüz yazılmadı)
 tests/
 ```
 
 ## Nasıl hızlandırılabilir
 
-İndeksleme şu an fotoğraf başına 1 sn civarı, yani 2.000 fotoğraf yaklaşık 30 dakika. İndirme zaten paralel yapılıyor, kalan süre modellerden geliyor. Denemek istediklerim, kabaca öncelik sırasıyla:
+Benim dizüstümde (RTX 5060, 32 çekirdek) tarama yarış modunda fotoğraf başına 1.5 sn, normal modda 0.6 sn sürüyor. 5.000 yarış fotoğrafı için bu kabaca iki saat demek, epey uzun. Bu yüzden bir şeyi değiştirmeden önce ölçmeye zaman ayırdım.
 
-- OCR'ı tüm resim yerine sadece bulunan yüzlerin altındaki bölgede çalıştırmak. Numara neredeyse her zaman yüzün hemen altında oluyor, ayrıca reklam ve tabelalardaki numaraları okumasının da önüne geçer.
-- OCR'ı (GPU) ve yüz tespitini (CPU) aynı anda çalıştırmak. Farklı donanım kullanmalarına rağmen şu an aynı thread'de sırayla çalışıyorlar.
-- Yüz modellerini ONNX Runtime GPU ya da TensorRT'ye taşımak ve bir fotoğraftaki tüm yüzleri tek seferde işlemek. Start fotoğraflarında 30'dan fazla yüz olabiliyor.
-- GPU için birkaç fotoğrafı birlikte işlemek (batch).
-- Sadece yüz ve sadece numara tarama modları eklemek ve her fotoğraf için hangi adımların yapıldığını kaydetmek.
-- Drive klasörlerini paralel listelemek ve listeyi cache'lemek (79 klasör şu an bir dakika kadar sürüyor).
-- En olası klasörleri önce taramak (kendi mesafen, finiş), böylece sonuçlar daha erken görünür.
+İki şey işe yaradı. Drive klasörlerini paralel listelemek 79 klasörü 65 saniyeden 12 saniyeye indirdi. Gerekmediğinde OCR'ı atlamak da iş yapıyor.
 
-FAISS gibi yaklaşık en yakın komşu araması eklemeyi düşünmüyorum. Yarış başına ~15 bin yüzde numpy ile tam arama zaten milisaniyeler sürüyor.
+Denediklerimin çoğu ise işe yaramadı. OCR'ı GPU'da, yüz tespitini CPU'da aynı anda çalıştırmak tek başına ölçünce umut vericiydi ama gerçek akışta hiçbir şey değiştirmedi. İki üç fotoğrafı paralel işlemek, her birine ayrı OCR modeli vererek, hiç avantaj sağlamadı hatta daha kötü yaptı  (önce 1.63 sn, sonra 1.70-1.77 sn). GPU %10-20'de beklerken 32 çekirdeğin hepsi doluydu, yani darboğaz GPU değil modellerin etrafındaki CPUdan kaynaklı olan bir şey diye bir çıkarım yaptım. ONNX Runtime ve PyTorch thread sayılarıyla oynamak ölçüm hatasının ötesine geçmedi. OCR'ın metin aradığı resmi küçültmek (`canvas_size`) OCR'ı 2-4 kat hızlandırdı ama numaraların %20-35'ini kaçırdı; fotoğraf tanımlama ihtimalini kaybetmektense  daha uzun beklemeyi tercih ediyorum.
 
-## Yol haritası
 
-Değerlendirme (sıradaki):
-- [ ] 3-4 yarıştan fotoğrafları etiketlemek, dev/test'i yarışa göre bölmek, sadece numara, sadece yüz ve ikisi için (arka plan yüzleri açık ve kapalı) precision ve recall ölçmek.
-- [ ] Eşikleri dev setinde seçip sonucu test setinde bir kez raporlamak.
-
-Daha iyi sonuçlar:
-- [ ] Onaylanan yarış fotoğraflarını referansa ekleyen bir "bu benim" butonu. İlk testlerimde gerçek yarış fotoğrafları evde çekilmiş selfie'lerden çok daha iyi eşleşti, çünkü ışık, açı ve ekipman benzer.
-- [ ] Bir eşleşmenin hemen yanındaki fotoğrafları da önermek (fotoğrafçılar seri çekiyor).
-- [ ] Birden fazla kişiyi aynı anda aramak (arkadaşlar, aile, koşu kulübü).
-- [ ] Tespit ayarları değişince seçili klasörleri yeniden taramak.
-
-Kullanım:
-- [ ] Sonuçlarda eşleşen yüzü işaretlemek.
-- [ ] Seçilen sonuçları zip olarak indirmek.
-- [ ] Docker / tek komutla kurulum.
 
 ## Kullanılanlar
 

@@ -1,22 +1,22 @@
 # Race Photo Finder
 
-Find your photos among thousands of race photos using your bib number, your face, or both.
+A small tool that finds you in race photos by bib number, by face, or both.
 
 [Türkçe](README.tr.md)
 
-Status: work in progress. The whole pipeline works (Google Drive -> OCR + face recognition -> search UI), but I haven't done a proper evaluation yet, so there are no accuracy numbers here. That's the next step.
+It's still a work in progress. Everything from the Drive link to the search results works, but I haven't done a proper evaluation yet, so you won't find accuracy numbers here. That's what I'm working on next.
 
-## Why
+## Why I built it
 
-I run trail races and half marathons. After every race the organisers put a few thousand photos on Google Drive and you have to scroll through all of them to find yourself. Every race organises the folders differently. Some examples from the races I tested with:
+I run trail races and half marathons. After every race the organisers dump a few thousand photos into a Google Drive folder, and finding yourself means scrolling through all of them. Each race also organises its folders in its own way. The ones I tested with looked like this:
 
-- one flat folder with ~1,400 photos
-- one race split into 3 separate links (expo, half marathon, mixed), ~1,200 photos in total
-- nested photographer / day / checkpoint folders, ~19,500 photos in 79 folders
+- a single folder with about 1,400 photos
+- one race split across three links (expo, half marathon, mixed), around 1,200 photos
+- photographer / day / checkpoint folders nested inside each other, about 19,500 photos in 79 folders
 
-So the tool has to accept multiple links, go through folders of any depth, and let you pick only the folders that matter (your distance, your day, the finish line, etc.).
+So the tool had to handle several links, folders of any depth, and let you pick only the folders you care about, like your distance or the finish line.
 
-Searching only by bib number isn't enough, because bibs get hidden under hydration vests or rain jackets, fold over, or are just too far away to read. Searching only by face isn't enough either, because of sunglasses, caps, and people looking down while running. So I use both, and a photo is returned if either one matches.
+The bib number alone isn't enough. It ends up under a hydration vest or a rain jacket, it folds, or it's just too far away to read. The face alone isn't enough either, with sunglasses, caps and everyone looking at the ground while running. I use both, and a photo shows up if either one matches.
 
 ## How it works
 
@@ -34,69 +34,68 @@ flowchart LR
     G --> I --> K["Results"]
 ```
 
-There are two separate steps.
+There are two parts. Scanning is the slow one and runs once per photo: the photo is pulled into memory, bib numbers and faces are extracted and saved to SQLite, then the photo is dropped. Nothing is written to disk.
 
-Indexing is the slow part and runs once per photo. Each photo is downloaded into memory, the bib numbers and faces are extracted and saved to SQLite, and then the photo is thrown away. Nothing is saved to disk.
+Searching is quick and you can do it as often as you like. Looking up a bib is a SQL query. For faces, the app turns your selfie into an embedding and compares it with every stored face in one numpy matrix multiplication.
 
-Search is fast and you can run it as many times as you want. Bib search is just a SQL query. Face search computes the embedding of your selfie and compares it to all stored face embeddings with a single numpy matrix multiplication.
+## Features
 
-## What it can do
+There are two modes. Race mode uses bib numbers and faces. Normal mode only uses faces, which is handy for weddings, trips or any event album, and since it skips OCR it scans about 2-3x faster.
 
-- Take one or more Drive links for the same race.
-- Show the folders grouped by photographer, with a keyword box for selecting many folders at once. Matching ignores Turkish characters, spaces and dashes, so `odul` finds `ÖDÜL TÖRENİ` and `21k` finds `21 K`.
-- Search by bib, by selfie, or both. Every result shows whether it matched by bib, by face (with the score), or both.
-- Find you in the background of someone else's photo (start, expo, finish).
-- Never scan the same photo twice. You can change the folder selection, and if a scan stops halfway it continues from where it left off.
-- Change the face threshold, OCR confidence and background setting without rescanning.
-- Show progress, remaining time, and errors while the scan is running.
+You can search for several people at once, say a group of friends or a running club. Each person gets their own tab, and there's a "Together" tab for the photos where everyone shows up. Results can be downloaded as a ZIP of the original photos.
+
+Other things it does:
+
+- takes more than one Drive link for the same event
+- groups folders by photographer and lets you select them by keyword. Turkish characters, spaces and dashes don't matter, so `odul` finds `ÖDÜL TÖRENİ` and `21k` finds `21 K`
+- shows why each photo matched (bib, face with its score, or both)
+- finds you in the background of someone else's photo
+- never scans the same photo twice. You can change the folder selection or stop a scan halfway and it picks up where it left off. If a photo was scanned in normal mode, switching to race mode only runs OCR on it
+- applies the threshold settings instantly, without a rescan
+- shows progress, remaining time and errors while scanning
+- light and dark theme, following your system setting
 
 ## Design decisions
 
-No training, only pretrained models. My first idea was to collect two datasets and train a face model and a digit model, but that doesn't fit this problem. Face recognition here is open-set: the model has never seen me, and there are no labels for thousands of runners. ArcFace embeddings plus a similarity threshold solve this directly. An MNIST-style digit model doesn't help either, because the bib first has to be found somewhere in a crowded photo before it can be read (scene text detection). The only things I need to tune are the thresholds.
+No training. My first idea was to collect two datasets and train a face model and a digit model. That turned out to be the wrong approach. Face recognition here is an open-set problem: the model has never seen me, and nobody has labelled thousands of runners. ArcFace embeddings plus a similarity threshold handle that directly. A digit classifier (MNIST style) doesn't help either, because the bib has to be found in a crowded photo before it can be read at all. In the end the only things to tune are a few thresholds.
 
-InsightFace (ArcFace, `buffalo_l`) for faces, because it handles side views and motion blur better than dlib's `face_recognition`. EasyOCR for bibs, with a digits-only allowlist so it doesn't confuse O/0, I/1 or S/5.
+InsightFace and EasyOCR. InsightFace (ArcFace, `buffalo_l`) copes with side views and motion blur better than dlib's `face_recognition`. EasyOCR is told to read digits only, so it stops confusing O with 0, I with 1 and S with 5.
 
-SQLite instead of PostgreSQL. It's a single user app running locally, with around 15k faces per race. The similarity search happens in numpy, not in the database. All database code is in `database.py`, so moving to PostgreSQL + pgvector later (if it ever becomes a multi-user service) would mean changing one file.
+SQLite, not PostgreSQL. One user, running locally, around 15k faces per race. The similarity search is done in numpy anyway. All the database code lives in `database.py`, so if this ever became a multi-user service, switching to PostgreSQL with pgvector would mean changing one file.
 
-A Drive API key instead of OAuth or scraping. An API key can read any public folder and is set up once by whoever runs the app. OAuth is only needed for private files, and Google requires a security review for public apps that use it. Scraping with `gdown` breaks at around 50 files per folder.
+A Drive API key. It can read any public folder and only the person running the app needs to set it up. OAuth is only needed for private files, and Google wants a security review for public apps using it. Scraping with `gdown` gets stuck at around 50 files per folder.
 
-Downloading Drive's 2048px version instead of the original. The models never use more than 2048px anyway, and I measured it at about 6x less data per photo (0.82 MB vs 5.15 MB). If the small version isn't available it falls back to the original.
+The 2048px version instead of the original. The models never look at more than 2048px. Drive already has a smaller version of each photo, and I measured it at about 6x less data (0.82 MB vs 5.15 MB). If it's not available, the original is downloaded.
 
-Store raw results and filter at search time. OCR readings are saved without a confidence cutoff, and faces down to 20px. All the thresholds are applied when searching, so changing them never needs a rescan.
+Keep the raw results. OCR readings are stored without a confidence cutoff and faces down to 20px. The thresholds are only applied at search time, so tweaking them never needs a rescan.
 
-OR instead of AND. Missing one of your own photos is worse than seeing one extra photo of a stranger, so recall matters more than precision here. Photos that match on both bib and face are shown first.
+OR, not AND. Missing one of your own photos is worse than seeing an extra stranger, so recall wins over precision here. Photos that match on both bib and face are listed first.
 
-For evaluation the dev/test split will be done by race, not randomly. Photos from the same race share lighting, outfits and burst shots, so a random split would leak.
+When I do the evaluation, the dev/test split will be by race. Photos from the same race share light, outfits and burst shots, and a random split would leak.
 
 ## Problems I ran into
 
-Download speed. When I measured each stage separately, downloading one photo at a time (~1.2 s per photo) was the slowest part. I added a thread pool that downloads the next photos while the current one is being processed, which brought it down to ~0.15 s per photo. The number of photos waiting in memory is limited, so a fast download can't fill up the RAM.
+Slow downloads. When I timed each step, downloading one photo at a time (about 1.2 s each) turned out to be the slowest part. A thread pool now downloads the next photos while the current one is being processed, which brought it down to about 0.15 s. There's a cap on how many photos wait in memory so a fast connection can't fill up the RAM.
 
-`database is locked`, but only inside Streamlit. A scan was going at ~6.7 s per photo and not saving anything. It turned out Python's `sqlite3` module quietly opens a transaction before writing and keeps the lock until commit. Streamlit opens a new connection on every rerun and the old ones stay alive, so an old forgotten transaction was blocking every write until the 5 s timeout. The errors were only shown at the end of the scan, which is why it went unnoticed for a while. It never happened in my test scripts because they only used one connection. I fixed it with autocommit mode, explicit transactions only around the writes, and WAL. There is now a test that reproduces the lock, and errors are shown during the scan.
+`database is locked`, only in Streamlit. At one point a scan was crawling at 6.7 s per photo and not saving anything. Python's `sqlite3` quietly opens a transaction before a write and holds the lock until commit. Streamlit opens a new connection on every rerun while the old ones stay open, so a forgotten transaction from an earlier rerun was blocking every write until the 5 second timeout. The errors were only shown at the end of the scan, so nobody noticed for a while. My test scripts never hit it because they used a single connection. The fix was autocommit mode with explicit transactions around the writes, plus WAL. There's a test that reproduces the lock now, and errors show up while the scan is running.
 
-Fixing one detection case broke another. I raised the face detector size from 640 to 1024 to catch small faces in the background, and then it stopped finding faces in close-up selfies, because the face was too big for that scale. Now it detects at two scales (128 for close-ups, 1024 for far away faces), and there's a test that runs the real model on a close-up.
+Fixing one thing broke another. I raised the face detector's input size from 640 to 1024 to catch small faces in the background, and then it couldn't find faces in close-up selfies anymore, because they were too big for that scale. It now looks at two scales (128 for close-ups, 1024 for distant faces), and a test runs the real model on a close-up so this doesn't come back.
 
-SQLite parameter limit. `WHERE id IN (...)` doesn't work with more than ~32k values and one race had ~20k photos. The selected IDs now go into a temp table that gets joined (tested with 40k IDs).
+SQLite's parameter limit. `WHERE id IN (...)` stops working somewhere past 32k values, and one race alone had about 20k photos. The selected IDs now go into a temporary table that gets joined instead. I tested it with 40k IDs.
 
-Some smaller ones:
-- A Streamlit expander closed on every click because its title had a counter in it, and Streamlit identifies widgets by their label.
-- The remaining time showed 4 hours at the start because model loading was counted in. Models are loaded before the timer now, and the estimate uses the last 30 photos.
-- `str.lower()` doesn't handle Turkish İ and ı correctly.
-- Drive returns some file names in Unicode NFD form.
-
-EasyOCR runs on the GPU through PyTorch. InsightFace runs on the CPU (ONNX Runtime) for now. It's fast enough, and setting up CUDA for ONNX on a very new GPU wasn't worth the time yet.
+A few smaller ones: a Streamlit expander kept closing on every click because its title contained a counter, and Streamlit identifies widgets by their label. The same thing came back later with a text box whose placeholder changed with the mode, so switching modes wiped what you'd typed. A fixed `key` solved both. The remaining time showed 4 hours at the start because model loading was counted in; now the models load before the timer starts and the estimate uses the last 30 photos. And two Unicode surprises: `str.lower()` gets Turkish İ and ı wrong, and Drive returns some file names in NFD form.
 
 ## Privacy
 
-Selfies are never saved. They're processed in memory and thrown away after the search.
+Selfies are never saved. They're processed in memory and dropped after the search.
 
-Face embeddings count as biometric data (KVKK / GDPR), so the index stays on my machine and is in `.gitignore`. There are no photos or embeddings of any runner in this repo.
+Face embeddings count as biometric data under KVKK and GDPR, so the index stays on my machine and is in `.gitignore`. This repo doesn't contain any runner's photo or embedding.
 
-Only public Drive folders are read, and the API key is restricted to the Drive API.
+The app only reads public Drive folders, and the API key is restricted to the Drive API.
 
 ## Setup
 
-You need Python 3.12 and a Google Cloud API key with the Drive API enabled. An NVIDIA GPU is optional (used for OCR).
+You need Python 3.12 and a Google Cloud API key with the Drive API enabled. An NVIDIA GPU helps with OCR but isn't required.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -108,14 +107,14 @@ echo 'GOOGLE_API_KEY = "your-key"' > .streamlit/secrets.toml   # ignored by git
 streamlit run app.py
 ```
 
-For the API key: [Google Cloud Console](https://console.cloud.google.com) -> new project -> enable Google Drive API -> Credentials -> Create credentials -> API key, then restrict the key to the Drive API.
+To get a key, create a project in the [Google Cloud Console](https://console.cloud.google.com), enable the Google Drive API, then go to Credentials and create an API key. It's a good idea to restrict the key to the Drive API.
 
-The OCR and face models (~400 MB) download on first use.
+The OCR and face models (about 400 MB) are downloaded the first time you run a scan.
 
-Tests:
+To run the tests:
 
 ```bash
-pytest    # the tests that need the real face model are skipped if it isn't downloaded
+pytest    # tests that need the real face model are skipped if it isn't downloaded yet
 ```
 
 ## Project structure
@@ -132,40 +131,18 @@ photo_finder/
 ├── indexer.py          scan pipeline with prefetching
 ├── search.py           bib / face search and ranking
 ├── folders.py          folder grouping and keyword matching
-└── evaluate.py         (not done yet) precision/recall, threshold selection
+└── evaluate.py         precision/recall and threshold selection (not written yet)
 tests/
 ```
 
 ## Making it faster
 
-Indexing is currently around 1 s per photo, so about 30 minutes for 2,000 photos. Downloading already happens in parallel, so the rest of the time is the models. Things I want to try, roughly in order:
+On my laptop (RTX 5060, 32 cores) a scan takes about 1.5 s per photo in race mode and 0.6 s in normal mode. That's roughly two hours for 5,000 race photos, which is a lot, so I spent some time measuring before changing anything.
 
-- Run OCR only on the area under each detected face instead of the whole image. Bibs are almost always right below the face, and it would also stop it from reading numbers on ads and signs.
-- Run OCR (GPU) and face detection (CPU) at the same time. Right now they run one after another on the same thread even though they use different hardware.
-- Move the face models to ONNX Runtime GPU or TensorRT, and process all faces in a photo as one batch. Start photos can have 30+ faces.
-- Batch several photos together for the GPU.
-- Add face-only and bib-only scan modes, and remember which steps were done for each photo.
-- List the Drive folders in parallel and cache the list (79 folders take about a minute right now).
-- Scan the most likely folders first (your distance, the finish line) so results show up sooner.
+Two things helped. Listing the Drive folders in parallel took 79 folders from about 65 seconds down to 12, and skipping OCR when it isn't needed is what makes normal mode fast.
 
-I'm not planning to add FAISS or another approximate nearest neighbour index. With ~15k faces per race, the exact search in numpy already takes milliseconds.
+Most of what I tried didn't. Running OCR on the GPU and face detection on the CPU at the same time looked good in isolation but made no difference in the real pipeline. Processing two or three photos in parallel, each with its own OCR model, didn't help at all (1.63 s per photo before, 1.70-1.77 after). The GPU sat at 10-20% while all 32 CPU cores were busy, so the bottleneck is CPU work around the models, not the GPU. Playing with ONNX Runtime and PyTorch thread counts stayed within noise. Shrinking the image OCR uses to find text (`canvas_size`) made OCR 2-4x faster but missed 20-35% of the bib numbers, and I'd rather wait longer than lose photos.
 
-## Roadmap
-
-Evaluation (next):
-- [ ] Label photos from 3-4 races, split dev/test by race, and measure precision and recall for bib only, face only and both, with and without background faces.
-- [ ] Choose the thresholds on the dev set and report the results once on the test set.
-
-Better results:
-- [ ] A "this is me" button that adds confirmed race photos to the reference. In my first tests, real race photos matched much better than selfies taken at home, since the lighting, angle and gear are similar.
-- [ ] Suggest the photos right next to a match (photographers shoot in bursts).
-- [ ] Search for several people at once (friends, family, a running club).
-- [ ] Rescan selected folders when detector settings change.
-
-Usability:
-- [ ] Mark the matched face in the results.
-- [ ] Download selected results as a zip.
-- [ ] Docker / one-command setup.
 
 ## Built with
 

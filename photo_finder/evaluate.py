@@ -1,1 +1,1 @@
-"""Etiketli veriyle precision/recall olcme ve esik secme."""
+"""Etiketli veriyle precision/recall ölçümü ve eşik seçimi (henüz yazılmadı)."""

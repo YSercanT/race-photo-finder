@@ -1,6 +1,6 @@
-# Yerel ortam: web bagimliliklari + indeksleme/degerlendirme araclari
+# Bilgisayarında tarama ve test yapmak için gerekenler (uygulama paketleri dahil)
 -r requirements.txt
 
-easyocr>=1.7.1              # Gogus numarasi okuma; PyTorch'u (GPU destekli) beraberinde kurar
-tqdm                        # İlerleme çubuğu
-pytest                      # Unit testler
+easyocr>=1.7.1              # göğüs numarası okuma, PyTorch'u da kuruyor (GPU destekli)
+tqdm                        # ilerleme çubuğu
+pytest                      # testler

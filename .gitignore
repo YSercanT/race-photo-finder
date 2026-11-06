@@ -1,16 +1,16 @@
-# Sanal ortam ve Python onbellegi
+# Sanal ortam ve Python önbelleği
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
 
-# Buyuk / kisisel veriler: git'e girmez
+# Fotoğraflar, yüz verileri ve veritabanı git'e girmiyor
 data/races/*
 data/reference/*
 index/*
 !**/.gitkeep
 
-# Etiketler (data/labels) ve splits.json kucuk ve senin emegin: git'te kalir
+# data/labels ve splits.json küçük dosyalar, git'te kalıyor
 
-# API anahtari: asla git'e girmez
+# API anahtarı hiçbir zaman git'e girmemeli
 .streamlit/secrets.toml

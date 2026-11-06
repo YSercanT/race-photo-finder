@@ -20,3 +20,14 @@ def test_prefetch_returns_errors_instead_of_crashing():
     results = dict(prefetch(range(4), fail_on_two, workers=2))
     assert isinstance(results[2], ValueError)
     assert results[3] == 3
+
+
+def test_plan_scan_runs_only_missing_steps():
+    from photo_finder.download import DriveFile
+    from photo_finder.indexer import plan_scan
+    new, faces_only, complete = DriveFile("n", "n.jpg", ""), DriveFile("f", "f.jpg", ""), DriveFile("c", "c.jpg", "")
+    status = {"f": (False, True), "c": (True, True)}
+    # yarış modunda yeni fotoğraf iki adımdan geçer, normal modda taranmış olan sadece OCR'dan, bitmiş olan hiç
+    assert plan_scan([new, faces_only, complete], status, with_ocr=True) == [(new, True, True), (faces_only, True, False)]
+    # normal modda OCR hiç istenmiyor
+    assert plan_scan([new, faces_only, complete], status, with_ocr=False) == [(new, False, True)]

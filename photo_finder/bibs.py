@@ -1,4 +1,4 @@
-"""EasyOCR ile fotograftaki gogus numaralarini okuma."""
+"""EasyOCR ile göğüs numarası okuma."""
 
 import re
 import sys
@@ -13,21 +13,21 @@ from photo_finder import config
 
 @dataclass(frozen=True)
 class BibReading:
-    number: str        # "1234" (bastaki sifirlar korunur: "0042" ile "42" farkli numaralar olabilir)
-    confidence: float  # 0-1 arasi EasyOCR guveni
+    number: str        # metin olarak tutuyoruz, "0042" ile "42" farklı numaralar olabilir
+    confidence: float  # EasyOCR'ın ne kadar emin olduğu, 0-1 arası
 
 
 @lru_cache(maxsize=1)
 def get_reader():
-    """EasyOCR modelini bir kez yukler, sonraki cagrilarda ayni nesneyi dondurur.
+    """EasyOCR modelini bir kez yükler, sonra hep aynısını kullanır.
 
-    Model yuklemek birkac saniye surer ve GPU bellegi kaplar; her fotografta yeniden yuklemek
-    3.000 fotografta saatler kaybettirir. Import da burada: easyocr (ve PyTorch) agir oldugu icin
-    sadece gercekten OCR yapilacaksa yuklensin.
+    Model birkaç saniyede yükleniyor ve GPU'da yer kaplıyor, her fotoğrafta baştan yüklesek
+    binlerce fotoğrafta saatler giderdi. Import'u da buraya koydum, çünkü easyocr PyTorch'u da
+    getiriyor ve ağır. Sadece OCR gerçekten lazım olduğunda yüklensin.
     """
     import easyocr
 
-    # gpu=True: CUDA yoksa EasyOCR uyari verip CPU'ya gecer
+    # CUDA yoksa EasyOCR uyarı verip kendisi CPU'ya geçiyor
     return easyocr.Reader(["en"], gpu=True, verbose=False)
 
 
@@ -37,18 +37,18 @@ def parse_bibs(
     min_digits: int = config.BIB_MIN_DIGITS,
     max_digits: int = config.BIB_MAX_DIGITS,
 ) -> list[BibReading]:
-    """EasyOCR'in ham ciktisini [(bbox, text, confidence), ...] numara listesine cevirir.
+    """EasyOCR'ın ham çıktısını [(kutu, metin, güven), ...] numara listesine çevirir.
 
-    Modelden bagimsiz saf bir fonksiyon: model olmadan test edilebilir.
+    Modele hiç dokunmuyor, o yüzden testleri model olmadan çalışabiliyor.
     """
     best: dict[str, float] = {}
     for _bbox, text, confidence in raw_results:
         if confidence < min_confidence:
             continue
-        number = re.sub(r"\D", "", text)  # "12 34" -> "1234"
+        number = re.sub(r"\D", "", text)  # "12 34" gibi okumalar "1234" olsun
         if not (min_digits <= len(number) <= max_digits):
             continue
-        # Ayni numara birden fazla kez okunduysa en emin okumayi tut
+        # Aynı numara iki kez okunduysa daha emin olanı kalsın
         best[number] = max(confidence, best.get(number, 0.0))
 
     readings = [BibReading(number, conf) for number, conf in best.items()]
@@ -56,14 +56,14 @@ def parse_bibs(
 
 
 def read_bibs(image: np.ndarray, min_confidence: float = config.OCR_MIN_CONFIDENCE) -> list[BibReading]:
-    """BGR resimdeki gogus numaralarini okur."""
-    # allowlist: modele "sadece rakam var" diyoruz; O->0, I->1, S->5 karisikliklarini azaltir
+    """Resimdeki göğüs numaralarını okur."""
+    # Modele sadece rakam aramasını söylüyoruz, böylece O ile 0, I ile 1, S ile 5 karışmıyor
     raw = get_reader().readtext(image, allowlist="0123456789")
     return parse_bibs(raw, min_confidence=min_confidence)
 
 
 if __name__ == "__main__":
-    # Hizli kontrol: python -m photo_finder.bibs data/races/<yaris>
+    # Hızlı deneme için: python -m photo_finder.bibs data/races/<yarış>
     from photo_finder.images import list_images, load_image
 
     folder = Path(sys.argv[1]) if len(sys.argv) > 1 else config.RACES_DIR

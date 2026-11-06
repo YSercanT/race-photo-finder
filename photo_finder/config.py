@@ -1,9 +1,9 @@
-"""Klasor yollari ve esik degerleri; tum ayarlar tek yerde."""
+"""Klasör yolları, eşikler ve model ayarları. Hepsi burada toplu dursun diye."""
 
 from pathlib import Path
 
 # --- Yollar ---
-# Bu dosya photo_finder/config.py -> iki ust klasor proje koku
+# Bu dosya photo_finder/ içinde, proje kökü iki klasör yukarıda
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 RACES_DIR = DATA_DIR / "races"
@@ -14,37 +14,41 @@ INDEX_DIR = ROOT_DIR / "index"
 INDEX_DB = INDEX_DIR / "photos.db"
 
 # --- Google Drive ---
-# Anahtar koda yazilmaz: ortam degiskeninden veya .streamlit/secrets.toml'dan okunur
+# Anahtarı koda yazmıyoruz, ortam değişkeninden ya da .streamlit/secrets.toml'dan okunuyor
 GOOGLE_API_KEY_ENV = "GOOGLE_API_KEY"
-DOWNLOAD_WORKERS = 8  # ayni anda indirilen fotograf sayisi
+DOWNLOAD_WORKERS = 8  # aynı anda kaç fotoğraf indirilecek
 
-# --- Goruntu ---
+# Taramadan önce süre tahmini için kendi bilgisayarımda ölçtüğüm ortalamalar (RTX 5060, 32 çekirdek).
+# Yarış modunda OCR ve yüz birlikte ~1.6 sn, normal modda sadece yüz ~0.6 sn sürüyor.
+SCAN_SECONDS_PER_PHOTO = {"race": 1.6, "photos": 0.6}
+
+# --- Görüntü ---
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
 MAX_IMAGE_SIDE = 2048
 
 # --- Modeller ---
 FACE_MODEL = "buffalo_l"
-# Tespit modeli resmi birden fazla olcekte tarar (insightface 2.x):
-#   128  -> kameraya cok yakin, ekrani dolduran yuzler (selfie, podyum yakin cekimi)
-#   1024 -> uzaktaki / arka plandaki kucuk yuzler
-# Tek olcek (sadece 1024) selfie'lerdeki buyuk yuzleri KACIRIYOR: model o boyutu taniyamiyor.
+# Yüz bulucu resme iki farklı boyutta bakıyor:
+#   128 kameraya çok yakın, ekranı dolduran yüzler için (selfie, podyum)
+#   1024 uzaktaki ve arka plandaki küçük yüzler için
+# Önce sadece 1024 kullanıyordum, selfie'lerde yüz bulamadı. Yüz o boyut için fazla büyük kalıyordu.
 FACE_DET_SIZES = [(128, 128), (1024, 1024)]
-FACE_MIN_DET_SCORE = 0.5  # "bu bir yuz" guveni
+FACE_MIN_DET_SCORE = 0.5  # bunun altında yüz sayılmıyor
 
-# Yuz boyutu (kisa kenar, 2048px'lik resimde piksel):
-FACE_MIN_SIZE_INDEX = 20  # taramada bundan buyukler kaydedilir (ham veri; filtre aramada)
-FACE_MIN_SIZE = 40        # aramada varsayilan: kucuk yuzlerin embedding'i daha az guvenilir
-# Arayuzde "arka plandaki yuzler" acikken FACE_MIN_SIZE_INDEX'e kadar inilir
+# Yüz boyutu, yüzün kısa kenarı (2048 piksellik resimde):
+FACE_MIN_SIZE_INDEX = 20  # taramada bundan büyük her yüz kaydediliyor, eleme aramada yapılıyor
+FACE_MIN_SIZE = 40        # aramada varsayılan alt sınır, küçük yüzlerin vektörü daha az güvenilir
+# "Arka plandaki yüzleri de ara" açıkken alt sınır FACE_MIN_SIZE_INDEX'e iniyor
 
-# --- Esikler (evaluate.py ile dev setinde ayarlanacak) ---
-# cosine similarity; ustu "ayni kisi". Ilk gercek gozlem (Ephesus, 3 selfie): kendi fotograflarin
-# 0.35-0.60 (sapkali / basi egik olanlar ~0.35), en benzer yabancilar 0.22-0.28. Selfie ile yaris
-# fotografi arasindaki aci/isik farki skorlari dusuruyor. evaluate.py ile kesinlestirilecek.
+# --- Eşikler (ileride evaluate.py ile netleşecek) ---
+# Yüz benzerliği bunun üstündeyse aynı kişi sayıyoruz. İlk denemede (Ephesus, 3 selfie) benim
+# fotoğraflarım 0.35-0.60 aldı, şapkalı ve başı eğik olanlar 0.35 civarındaydı. En benzer yabancılar
+# 0.22-0.28 arasında kaldı. Selfie ile yarış fotoğrafı arasındaki ışık ve açı farkı skoru düşürüyor.
 FACE_SIMILARITY_THRESHOLD = 0.32
-OCR_MIN_CONFIDENCE = 0.50         # EasyOCR guveni; alti yok sayilir
+OCR_MIN_CONFIDENCE = 0.50         # EasyOCR bundan az eminse numarayı saymıyoruz
 
-# --- Gogus numarasi ---
-# Tek haneliler cok gurultu getirir (reklam, saat, kronometre); 6+ hane genelde numara degil.
+# --- Göğüs numarası ---
+# Tek haneli okumalar genelde reklam, saat ya da kronometreden geliyor. 6 hane ve üstü de numara olmuyor.
 BIB_MIN_DIGITS = 2
 BIB_MAX_DIGITS = 5
