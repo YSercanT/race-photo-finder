@@ -156,3 +156,18 @@ def load_faces(conn: sqlite3.Connection, file_ids: Iterable[str],
     sizes = [size for _, size, _ in rows]
     embeddings = np.stack([np.frombuffer(blob, dtype=np.float32) for _, _, blob in rows])
     return ids, sizes, embeddings
+
+
+def all_photos(conn: sqlite3.Connection) -> list[DriveFile]:
+    """İndeksteki bütün fotoğraflar. CLI'da link vermeden arama ve istatistik için.
+
+    Drive ID'si yeterli: önizleme, indirme ve "Drive'da aç" linki ID'den üretiliyor.
+    """
+    rows = conn.execute("SELECT file_id, name, folder FROM photos ORDER BY folder, name")
+    return [DriveFile(fid, name, folder) for fid, name, folder in rows]
+
+
+def load_bibs(conn: sqlite3.Connection, file_ids: Iterable[str]) -> list[tuple[str, str, float]]:
+    """Seçili fotoğraflardaki bütün numara okumaları, eşiksiz: [(file_id, numara, güven), ...]."""
+    _set_scope(conn, file_ids)
+    return conn.execute("SELECT file_id, number, confidence FROM bibs JOIN scope USING (file_id)").fetchall()

@@ -117,6 +117,18 @@ Testleri çalıştırmak için:
 pytest    # gerçek yüz modeli gerektiren testler, model henüz inmemişse atlanıyor
 ```
 
+### Komut satırı
+
+Uzun taramalar için tarayıcıyı açık tutmak gerekmiyor. CLI uygulamayla aynı indeksi kullanıyor, terminalde taranan fotoğraflar uygulamada da taranmış görünüyor.
+
+```bash
+python -m photo_finder scan <drive linki> [<link> ...] --mode race --folders 21k,finish
+python -m photo_finder search --bib 1234 --selfie ben.jpg --download sonuclar/
+python -m photo_finder stats --selfie ben.jpg
+```
+
+`search` ve `stats` doğrudan indeksle çalışıyor, Drive linklerini tekrar istemiyor. `stats` kaç yüz ve numara okuması olduğunu, en çok fotoğrafta görülen numaraları (genelde koşucu değil, afiş) ve selfie verilirse benzerlik skorlarının nasıl dağıldığını gösteriyor. Bu sonuncusu eşik seçerken işe yarıyor. Tarama Ctrl+C ile durdurulabilir, tekrar çalıştırınca kaldığı yerden devam ediyor. Arka planda çalışsın istersen: `nohup python -m photo_finder scan <link> > tarama.log 2>&1 &`.
+
 ## Proje yapısı
 
 ```
@@ -131,6 +143,8 @@ photo_finder/
 ├── indexer.py          önden indirmeli tarama
 ├── search.py           numara / yüz araması ve sıralama
 ├── folders.py          klasör gruplama ve anahtar kelime eşleştirme
+├── cli.py              terminalden tarama / arama / istatistik
+├── stats.py            indeks ve skor istatistikleri
 └── evaluate.py         precision/recall ve eşik seçimi (henüz yazılmadı)
 tests/
 ```

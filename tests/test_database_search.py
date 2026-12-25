@@ -131,3 +131,13 @@ def test_old_database_is_migrated_as_fully_scanned(tmp_path):
     old.commit(); old.close()
     conn = database.connect(path)
     assert database.scan_status(conn, ["p"]) == {"p": (True, True)}
+
+
+def test_all_photos_lists_index(conn):
+    photos = database.all_photos(conn)
+    assert {p.id for p in photos} == set(SELECTED) | {"x"}
+    assert DriveFile("p1", "1.jpg", "CP1") in photos
+
+
+def test_load_bibs_returns_every_reading_in_scope(conn):
+    assert sorted(database.load_bibs(conn, ["p1", "p2"])) == [("p1", "1234", 0.9), ("p2", "1234", 0.3)]

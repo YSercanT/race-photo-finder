@@ -117,6 +117,18 @@ To run the tests:
 pytest    # tests that need the real face model are skipped if it isn't downloaded yet
 ```
 
+### Command line
+
+Long scans don't need the browser open. The CLI uses the same index as the app, so whatever you scan in the terminal shows up as scanned in the app.
+
+```bash
+python -m photo_finder scan <drive link> [<link> ...] --mode race --folders 21k,finish
+python -m photo_finder search --bib 1234 --selfie me.jpg --download results/
+python -m photo_finder stats --selfie me.jpg
+```
+
+`search` and `stats` work on the index directly and don't need the Drive links again. `stats` shows how many faces and bib readings there are, the bib numbers that show up in the most photos (usually a banner, not a runner), and, given a selfie, how the similarity scores are spread out, which helps when picking a threshold. A scan can be stopped with Ctrl+C and picks up where it left off. To keep it running in the background: `nohup python -m photo_finder scan <link> > scan.log 2>&1 &`.
+
 ## Project structure
 
 ```
@@ -131,6 +143,8 @@ photo_finder/
 ├── indexer.py          scan pipeline with prefetching
 ├── search.py           bib / face search and ranking
 ├── folders.py          folder grouping and keyword matching
+├── cli.py              scan / search / stats from the terminal
+├── stats.py            index and score statistics
 └── evaluate.py         precision/recall and threshold selection (not written yet)
 tests/
 ```
