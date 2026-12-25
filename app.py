@@ -45,9 +45,13 @@ def get_api_key() -> str:
 
 @st.cache_data(ttl=3600, show_spinner="Drive klasörü listeleniyor...")
 def list_folder(folder_id: str, api_key: str, with_prefix: bool) -> list[download.DriveFile]:
+    name = download.get_folder_name(folder_id, api_key)
     # Birden fazla link girildiyse klasörler linkin adıyla gruplansın
-    prefix = download.get_folder_name(folder_id, api_key) if with_prefix else ""
-    return download.list_drive_images(folder_id, api_key, prefix=prefix)
+    files = download.list_drive_images(folder_id, api_key, prefix=name if with_prefix else "")
+    # Linki burada kaydediyoruz. Fonksiyon cache'li olduğu için her tıklamada değil, link ilk listelendiğinde
+    # (ya da cache süresi dolunca) bir kez çalışıyor.
+    database.save_source(database.connect(), folder_id, name, files)
+    return files
 
 
 @st.cache_data(max_entries=20, show_spinner="Yüz analiz ediliyor...")
@@ -86,6 +90,13 @@ def set_folders(paths: list[str], value: bool) -> None:
     onay kutularının değerini buradan değiştirebiliyoruz."""
     for path in paths:
         st.session_state[folder_key(path)] = value
+
+
+def add_link(link: str) -> None:
+    """Kayıtlı linklerden birini metin kutusuna ekler. Callback olduğu için kutu çizilmeden önce çalışıyor."""
+    current = st.session_state.get("links_text", "").strip()
+    if link not in current:
+        st.session_state["links_text"] = f"{current}\n{link}".strip()
 
 
 def add_person() -> None:
@@ -200,12 +211,24 @@ if not api_key:
 
 # ---------------------------------------------------------------- 1. kaynak
 
+conn = database.connect()
+
 with section(1, "Fotoğraflar nerede?"):
     links_text = st.text_area(
         "Google Drive klasör linkleri",
         placeholder="https://drive.google.com/drive/folders/...\nAynı etkinliğin birden fazla linki varsa her birini ayrı satıra yaz.",
-        height=90, label_visibility="collapsed",
+        height=90, label_visibility="collapsed", key="links_text",
     )
+    saved_sources = database.list_sources(conn)
+    if saved_sources:
+        with st.expander(f"Daha önce kullanılan linkler ({len(saved_sources)})"):
+            for src in saved_sources:
+                info, add = st.columns([5, 1], vertical_alignment="center")
+                info.markdown(f"**{src.name}** · {src.n_scanned}/{src.n_photos} taranmış · "
+                              f"son: {src.last_seen[:10]}  \n<small>[{src.link}]({src.link})</small>",
+                              unsafe_allow_html=True)
+                add.button("Ekle", key=f"src::{src.folder_id}", on_click=add_link, args=(src.link,),
+                           width="stretch")
     try:
         folder_ids = list(dict.fromkeys(
             download.parse_folder_id(line) for line in links_text.splitlines() if line.strip()))
@@ -276,7 +299,6 @@ selected_ids = {f.id for f in selected_files}
 
 # ---------------------------------------------------------------- 3. tarama
 
-conn = database.connect()
 with section(3, "Tarama"):
     done = len(database.processed_ids(conn, selected_ids, with_ocr=race_mode))
     remaining = len(selected_ids) - done

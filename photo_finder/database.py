@@ -9,6 +9,8 @@ yeniden taramaya gerek kalmıyor.
 
 import sqlite3
 from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -39,6 +41,23 @@ CREATE TABLE IF NOT EXISTS faces (
     size      INTEGER NOT NULL,     -- yüzün kısa kenarı, küçükse arka planda
     embedding BLOB NOT NULL         -- 512 tane float32, yani 2048 bayt
 );
+-- Taranan Drive linkleri. Önceden link saklanmıyordu, bir yarışı tekrar açmak ya da hangi
+-- fotoğrafın hangi yarıştan geldiğini bilmek mümkün olmuyordu.
+CREATE TABLE IF NOT EXISTS sources (
+    folder_id  TEXT PRIMARY KEY,   -- Drive klasör ID'si, link bundan üretiliyor
+    name       TEXT NOT NULL,      -- klasörün Drive'daki adı, genelde yarışın adı
+    n_photos   INTEGER NOT NULL,   -- son listelendiğinde kaç fotoğraf vardı
+    first_seen TEXT NOT NULL,
+    last_seen  TEXT NOT NULL
+);
+-- Hangi fotoğraf hangi linkten geldi. Aynı fotoğraf iki linkte birden olabilir.
+-- Fotoğraf henüz taranmamış olabilir, o yüzden photos tablosuna bağlı değil.
+CREATE TABLE IF NOT EXISTS source_photos (
+    folder_id TEXT NOT NULL REFERENCES sources(folder_id),
+    file_id   TEXT NOT NULL,
+    PRIMARY KEY (folder_id, file_id)
+);
+CREATE INDEX IF NOT EXISTS idx_source_photos_file ON source_photos(file_id);
 CREATE INDEX IF NOT EXISTS idx_bibs_file ON bibs(file_id);
 CREATE INDEX IF NOT EXISTS idx_faces_file ON faces(file_id);
 """
@@ -171,3 +190,63 @@ def load_bibs(conn: sqlite3.Connection, file_ids: Iterable[str]) -> list[tuple[s
     """Seçili fotoğraflardaki bütün numara okumaları, eşiksiz: [(file_id, numara, güven), ...]."""
     _set_scope(conn, file_ids)
     return conn.execute("SELECT file_id, number, confidence FROM bibs JOIN scope USING (file_id)").fetchall()
+
+
+@dataclass(frozen=True)
+class Source:
+    folder_id: str
+    name: str
+    n_photos: int    # son listelendiğinde Drive'da kaç fotoğraf vardı
+    n_scanned: int   # bunlardan kaçının yüz analizi yapılmış
+    first_seen: str
+    last_seen: str
+
+    @property
+    def link(self) -> str:
+        return f"https://drive.google.com/drive/folders/{self.folder_id}"
+
+
+def save_source(conn: sqlite3.Connection, folder_id: str, name: str, files: Iterable[DriveFile]) -> None:
+    """Listelenen bir Drive linkini ve içindeki fotoğrafları kaydeder.
+
+    Link listelendiği anda çağrılıyor, taramayı beklemiyor. Kullanıcı linki yapıştırdığı an kaydedilmiş oluyor.
+    Fotoğraf listesi her seferinde baştan yazılıyor, Drive'dan silinen ya da eklenen fotoğraflar da güncel kalsın.
+    """
+    now = datetime.now().isoformat(timespec="seconds")
+    file_ids = list(dict.fromkeys(f.id for f in files))
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(
+            """INSERT INTO sources (folder_id, name, n_photos, first_seen, last_seen) VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT (folder_id) DO UPDATE SET name = excluded.name, n_photos = excluded.n_photos,
+                                                     last_seen = excluded.last_seen""",
+            (folder_id, name, len(file_ids), now, now),
+        )
+        conn.execute("DELETE FROM source_photos WHERE folder_id = ?", (folder_id,))
+        conn.executemany("INSERT INTO source_photos VALUES (?, ?)", ((folder_id, fid) for fid in file_ids))
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def list_sources(conn: sqlite3.Connection) -> list[Source]:
+    """Kayıtlı linkler, en son kullanılan en üstte."""
+    rows = conn.execute(
+        """SELECT s.folder_id, s.name, s.n_photos, COUNT(p.file_id), s.first_seen, s.last_seen
+           FROM sources s
+           LEFT JOIN source_photos sp USING (folder_id)
+           LEFT JOIN photos p ON p.file_id = sp.file_id AND p.faces_done = 1
+           GROUP BY s.folder_id ORDER BY s.last_seen DESC"""
+    )
+    return [Source(*row) for row in rows]
+
+
+def source_file_ids(conn: sqlite3.Connection, folder_ids: Iterable[str]) -> set[str]:
+    """Verilen linklerdeki bütün fotoğrafların ID'leri."""
+    folder_ids = list(folder_ids)
+    if not folder_ids:
+        return set()
+    placeholders = ",".join("?" * len(folder_ids))  # link sayısı az, parametre sınırına takılmaz
+    rows = conn.execute(f"SELECT DISTINCT file_id FROM source_photos WHERE folder_id IN ({placeholders})", folder_ids)
+    return {fid for (fid,) in rows}

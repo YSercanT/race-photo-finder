@@ -141,3 +141,22 @@ def test_all_photos_lists_index(conn):
 
 def test_load_bibs_returns_every_reading_in_scope(conn):
     assert sorted(database.load_bibs(conn, ["p1", "p2"])) == [("p1", "1234", 0.9), ("p2", "1234", 0.3)]
+
+
+def test_save_source_records_link_and_scan_progress(conn):
+    files = [DriveFile("p1", "1.jpg", ""), DriveFile("new", "n.jpg", "")]  # new henüz taranmadı
+    database.save_source(conn, "FOLDER1", "Efes Ultra", files)
+    (src,) = database.list_sources(conn)
+    assert (src.name, src.n_photos, src.n_scanned) == ("Efes Ultra", 2, 1)
+    assert src.link == "https://drive.google.com/drive/folders/FOLDER1"
+    assert database.source_file_ids(conn, ["FOLDER1"]) == {"p1", "new"}
+
+
+def test_relisting_source_updates_it(conn):
+    database.save_source(conn, "F", "Eski ad", [DriveFile("p1", "1.jpg", ""), DriveFile("p2", "2.jpg", "")])
+    first_seen = database.list_sources(conn)[0].first_seen
+    database.save_source(conn, "F", "Yeni ad", [DriveFile("p3", "3.jpg", "")])  # Drive'da fotoğraflar değişmiş
+    (src,) = database.list_sources(conn)
+    assert (src.name, src.n_photos, src.first_seen) == ("Yeni ad", 1, first_seen)
+    assert database.source_file_ids(conn, ["F"]) == {"p3"}
+    assert database.source_file_ids(conn, []) == set()

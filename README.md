@@ -125,8 +125,11 @@ Long scans don't need the browser open. The CLI uses the same index as the app, 
 ```bash
 python -m photo_finder scan <drive link> [<link> ...] --mode race --folders 21k,finish
 python -m photo_finder search --bib 1234 --selfie me.jpg --download results/
-python -m photo_finder stats --selfie me.jpg
+python -m photo_finder stats --selfie me.jpg --source efes
+python -m photo_finder sources
 ```
+
+Every Drive link is saved the moment it's listed, in the app or with `scan`, along with which photos came from it. `sources` lists the saved links and how much of each has been scanned, and the app shows them under the link box so they can be added again with one click. `--source` limits `search` and `stats` to one race. That matters for bib numbers, since the same number belongs to a different runner in every race.
 
 `search` and `stats` work on the index directly and don't need the Drive links again. `stats` shows how many faces and bib readings there are, the bib numbers that show up in the most photos (usually a banner, not a runner), and, given a selfie, how the similarity scores are spread out, which helps when picking a threshold. A scan can be stopped with Ctrl+C and picks up where it left off. To keep it running in the background: `nohup python -m photo_finder scan <link> > scan.log 2>&1 &`.
 

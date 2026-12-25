@@ -124,8 +124,11 @@ Uzun taramalar için tarayıcıyı açık tutmak gerekmiyor. CLI uygulamayla ayn
 ```bash
 python -m photo_finder scan <drive linki> [<link> ...] --mode race --folders 21k,finish
 python -m photo_finder search --bib 1234 --selfie ben.jpg --download sonuclar/
-python -m photo_finder stats --selfie ben.jpg
+python -m photo_finder stats --selfie ben.jpg --source efes
+python -m photo_finder sources
 ```
+
+Her Drive linki, arayüzde ya da `scan` ile listelendiği anda kaydediliyor, hangi fotoğrafların o linkten geldiğiyle birlikte. `sources` kayıtlı linkleri ve her birinin ne kadarının tarandığını gösteriyor, arayüz de bunları link kutusunun altında listeliyor ve tek tıkla tekrar eklenebiliyorlar. `--source` ile `search` ve `stats` tek bir yarışla sınırlanabiliyor. Bu numara aramasında önemli, çünkü aynı numara her yarışta başka bir koşucunun.
 
 `search` ve `stats` doğrudan indeksle çalışıyor, Drive linklerini tekrar istemiyor. `stats` kaç yüz ve numara okuması olduğunu, en çok fotoğrafta görülen numaraları (genelde koşucu değil, afiş) ve selfie verilirse benzerlik skorlarının nasıl dağıldığını gösteriyor. Bu sonuncusu eşik seçerken işe yarıyor. Tarama Ctrl+C ile durdurulabilir, tekrar çalıştırınca kaldığı yerden devam ediyor. Arka planda çalışsın istersen: `nohup python -m photo_finder scan <link> > tarama.log 2>&1 &`.
 

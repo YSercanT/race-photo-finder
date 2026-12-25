@@ -2,7 +2,8 @@
 
     python -m photo_finder scan <drive linki> [<link> ...] [--mode photos] [--folders 21k,finish]
     python -m photo_finder search --bib 1234 --selfie ben.jpg [--download sonuclar/]
-    python -m photo_finder stats [--selfie ben.jpg]
+    python -m photo_finder stats [--selfie ben.jpg] [--source efes]
+    python -m photo_finder sources
 
 Arayüzle aynı veritabanını kullanıyor. Terminalde taranan fotoğraflar arayüzde de taranmış görünüyor.
 Uzun taramalar için arka planda çalıştırılabilir:
@@ -44,6 +45,20 @@ def require_api_key() -> str:
         sys.exit(f"Google API anahtarı bulunamadı. {config.GOOGLE_API_KEY_ENV} ortam değişkenini tanımla "
                  f"ya da {SECRETS_FILE.relative_to(config.ROOT_DIR)} dosyasına yaz.")
     return key
+
+
+def scope(conn, args: argparse.Namespace) -> list[download.DriveFile]:
+    """search ve stats'ın bakacağı fotoğraflar: indeksteki her şey, --source ve --folders ile daraltılmış."""
+    files = database.all_photos(conn)
+    keywords = folders.parse_keywords(args.source or "")
+    if keywords:
+        chosen = [s for s in database.list_sources(conn) if folders.matches_any(s.name, keywords)]
+        if not chosen:
+            sys.exit(f"'{args.source}' ile eşleşen kayıtlı link yok. Kayıtlı linkler için: python -m photo_finder sources")
+        print("Kaynak: " + ", ".join(s.name for s in chosen))
+        allowed = database.source_file_ids(conn, (s.folder_id for s in chosen))
+        files = [f for f in files if f.id in allowed]
+    return filter_folders(files, args.folders)
 
 
 def filter_folders(files: list[download.DriveFile], keywords_text: str | None) -> list[download.DriveFile]:
@@ -95,11 +110,14 @@ def cmd_scan(args: argparse.Namespace) -> int:
     folder_ids = list(dict.fromkeys(download.parse_folder_id(link) for link in args.links))
     with_prefix = len(folder_ids) > 1  # arayüzle aynı kural, yoksa aynı fotoğrafın klasör adı ikisinde farklı yazılır
 
+    conn = database.connect()
     files_by_id: dict[str, download.DriveFile] = {}
     for folder_id in folder_ids:
-        prefix = download.get_folder_name(folder_id, api_key) if with_prefix else ""
-        print(f"Listeleniyor: {prefix or folder_id}")
-        for f in download.list_drive_images(folder_id, api_key, prefix=prefix):
+        name = download.get_folder_name(folder_id, api_key)
+        print(f"Listeleniyor: {name}")
+        listed = download.list_drive_images(folder_id, api_key, prefix=name if with_prefix else "")
+        database.save_source(conn, folder_id, name, listed)  # link kaybolmasın, tarama yarıda kalsa bile
+        for f in listed:
             files_by_id[f.id] = f
     files = filter_folders(list(files_by_id.values()), args.folders)
     if not files:
@@ -107,7 +125,6 @@ def cmd_scan(args: argparse.Namespace) -> int:
         return 1
 
     with_ocr = args.mode == "race"
-    conn = database.connect()
     done = len(database.processed_ids(conn, {f.id for f in files}, with_ocr=with_ocr))
     remaining = len(files) - done
     n_folders = len({f.folder for f in files})
@@ -152,7 +169,7 @@ def cmd_search(args: argparse.Namespace) -> int:
     if not (args.bib or args.selfie):
         sys.exit("En az --bib ya da --selfie vermelisin.")
     conn = database.connect()
-    files = filter_folders(database.all_photos(conn), args.folders)
+    files = scope(conn, args)
     by_id = {f.id: f for f in files}
     reference = load_reference(args.selfie) if args.selfie else None
     min_size = config.FACE_MIN_SIZE if args.no_background else config.FACE_MIN_SIZE_INDEX
@@ -206,7 +223,7 @@ def save_originals(files: list[download.DriveFile], target: Path) -> None:
 
 def cmd_stats(args: argparse.Namespace) -> int:
     conn = database.connect()
-    files = filter_folders(database.all_photos(conn), args.folders)
+    files = scope(conn, args)
     ids = [f.id for f in files]
     if not ids:
         print("İndekste fotoğraf yok.")
@@ -259,15 +276,33 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sources(args: argparse.Namespace) -> int:
+    sources = database.list_sources(database.connect())
+    if not sources:
+        print("Kayıtlı link yok. Linkler arayüzde girildiğinde ya da scan ile tarandığında kaydediliyor.")
+        return 0
+    for src in sources:
+        print(f"{src.name}")
+        print(f"  {src.link}")
+        print(f"  {src.n_scanned}/{src.n_photos} fotoğraf taranmış · ilk: {src.first_seen[:10]} · son: {src.last_seen[:10]}")
+    return 0
+
+
 # ---------------------------------------------------------------- argümanlar
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m photo_finder", description="Yarış ve etkinlik fotoğraflarında kişi bulma.")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    def add_scope(p):
+    def add_folders(p):
         p.add_argument("--folders", metavar="KELİMELER",
                        help="sadece bu kelimeleri içeren klasörler, virgülle ayır (örn. 21k,finish)")
+
+    def add_scope(p):
+        add_folders(p)
+        p.add_argument("--source", metavar="KELİMELER",
+                       help="sadece adı bu kelimeleri içeren kayıtlı linkler (örn. efes). Numara yarışa özgü, "
+                            "farklı yarışlarda aynı numara başka kişilerin")
 
     def add_thresholds(p):
         p.add_argument("--threshold", type=float, default=config.FACE_SIMILARITY_THRESHOLD,
@@ -283,7 +318,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("links", nargs="+", metavar="LİNK", help="Drive klasör linkleri (aynı etkinliğin birden fazla linki olabilir)")
     p.add_argument("--mode", choices=MODE_CHOICES, default="race",
                    help="race: numara ve yüz, photos: sadece yüz (daha hızlı)")
-    add_scope(p)
+    add_folders(p)
     p.set_defaults(func=cmd_scan)
 
     p = sub.add_parser("search", help="indekste numara ya da yüzle arar")
@@ -305,6 +340,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_thresholds(p)
     add_expand(p)
     p.set_defaults(func=cmd_stats)
+
+    p = sub.add_parser("sources", help="kayıtlı Drive linkleri ve ne kadarının tarandığı")
+    p.set_defaults(func=cmd_sources)
     return parser
 
 
