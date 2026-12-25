@@ -179,6 +179,10 @@ def cmd_search(args: argparse.Namespace) -> int:
     matches = search.search(conn, by_id.keys(), bib=args.bib, reference=reference,
                             face_threshold=args.threshold, ocr_min_confidence=args.ocr_confidence,
                             min_face_size=min_size)
+    if args.bib and (share := search.banner_share(conn, by_id.keys(), args.bib, args.ocr_confidence)):
+        print(f"Uyarı: {args.bib} numarası {len(by_id)} fotoğrafın {round(share * len(by_id))} tanesinde okunmuş. "
+              "Bu bir koşucu değil, büyük ihtimalle afiş ya da sponsor yazısı. Numara eşleşmeleri yok sayıldı.",
+              file=sys.stderr)
     print(f"{len(files)} fotoğraf arasında {len(matches)} eşleşme.")
     for i, m in enumerate(matches[:args.limit], start=1):
         f = by_id[m.file_id]
@@ -256,9 +260,11 @@ def cmd_stats(args: argparse.Namespace) -> int:
     print(f"  en az bir numara okunan fotoğraf: {with_bib} (%{100 * with_bib / len(ids):.0f})")
     print("  okuma güveni:")
     print(stats.bar_chart(stats.histogram([c for _, _, c in readings], [0, 0.2, 0.4, 0.6, 0.8, 0.9])))
-    print("  en çok görülen numaralar (hep aynısı en üstteyse muhtemelen afiş ya da sponsor):")
+    print(f"  en çok görülen numaralar (en az {config.BANNER_MIN_PHOTOS} fotoğrafta ve her 100 fotoğraftan "
+          f"{100 * config.BANNER_MIN_SHARE:g} ya da daha fazlasında görülen afiş sayılıyor):")
     for number, n in stats.top_bibs(readings, args.ocr_confidence):
-        print(f"    {number}: {n} fotoğraf")
+        mark = "  <- afiş, aramada yok sayılıyor" if search.is_banner(n, len(ids)) else ""
+        print(f"    {number}: {n} fotoğraf{mark}")
 
     if args.selfie:
         reference = load_reference(args.selfie)

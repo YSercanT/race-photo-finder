@@ -387,6 +387,10 @@ for uid, name, bib, selfies in people_input:
         notes.append(f"{name}: arama {n_seeds} kesin fotoğrafla güçlendirildi." if n_seeds else
                      f"{name}: güçlendirmek için yeterince kesin fotoğraf bulunamadı, sadece selfie kullanıldı.")
     label = name if name not in results else f"{name} ({uid + 1})"  # iki kişiye aynı isim yazılırsa karışmasın
+    if bib and (share := search.banner_share(conn, selected_ids, bib, ocr_confidence)):
+        problems.append(f"{name}: {bib} numarası seçili {len(selected_ids)} fotoğrafın "
+                        f"{round(share * len(selected_ids))} tanesinde okunmuş. Bu bir koşucu değil, büyük ihtimalle "
+                        "afiş ya da sponsor yazısı. Numara eşleşmeleri yok sayıldı.")
     results[label] = search.search(conn, selected_ids, bib=bib or None, reference=reference,
                                    face_threshold=threshold, ocr_min_confidence=ocr_confidence,
                                    min_face_size=min_face_size)

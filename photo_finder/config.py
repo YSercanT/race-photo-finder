@@ -61,3 +61,10 @@ BIB_MAX_DIGITS = 5
 EXPANSION_SEED_SCORE = 0.50
 EXPANSION_MAX_SEEDS = 10       # en emin 10 fotoğraf yeter, fazlası yanlış bir tohumun riskini artırıyor
 EXPANSION_SELFIE_WEIGHT = 0.5  # yeni referansın yarısı selfie'den gelsin, referans selfie'den fazla uzaklaşmasın
+
+# --- Afiş numaraları ---
+# Bir numara fotoğrafların bu kadarında okunduysa koşucu değil afiş, sponsor ya da finiş takı yazısıdır.
+# İlk yarışta "04" fotoğrafların %10'unda, "8365" %4.5'inde çıktı. En çok fotoğrafı olan koşucu %1'i geçmedi.
+# En az BANNER_MIN_PHOTOS şartı küçük seçimler için: 100 fotoğraflık finiş klasöründe 10 kez görünen biri %10 eder.
+BANNER_MIN_SHARE = 0.03
+BANNER_MIN_PHOTOS = 30

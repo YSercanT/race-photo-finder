@@ -37,7 +37,7 @@ def per_photo_counts(file_ids: Iterable[str], all_ids: Iterable[str]) -> Counter
 def top_bibs(readings: Iterable[tuple[str, str, float]], min_confidence: float, n: int = 10) -> list[tuple[str, int]]:
     """En çok fotoğrafta görülen numaralar. Bir numara aynı fotoğrafta iki kez okunsa da bir sayılıyor.
 
-    Listenin başında hep aynı numara varsa o büyük ihtimalle bir koşucu değil, afiş ya da sponsor yazısı.
+    Listenin başındakiler genelde koşucu değil afiş ya da sponsor yazısı, search.is_banner bunları ayırıyor.
     """
     photos = {(fid, number) for fid, number, conf in readings if conf >= min_confidence}
     return Counter(number for _, number in photos).most_common(n)

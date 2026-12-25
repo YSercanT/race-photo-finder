@@ -31,12 +31,39 @@ def best_faces(file_ids: list[str], sizes: list[int], scores: np.ndarray) -> dic
     return best
 
 
-def _bib_ids(conn: sqlite3.Connection, file_ids: Collection[str], bib: str | None,
-             min_confidence: float) -> set[str]:
-    """Numarası okunan fotoğraflar. "12 34" ya da "#1234" yazılsa da sadece rakamlara bakılıyor."""
+def is_banner(n_with_number: int, n_photos: int) -> bool:
+    """Bu kadar fotoğrafta görünen bir numara bir koşucuya ait olabilir mi? Kural için config'e bak."""
+    return (n_with_number >= config.BANNER_MIN_PHOTOS
+            and n_photos > 0 and n_with_number / n_photos >= config.BANNER_MIN_SHARE)
+
+
+def _photos_with_number(conn: sqlite3.Connection, file_ids: Collection[str], bib: str | None,
+                        min_confidence: float) -> set[str]:
+    """Numarası okunan fotoğraflar, afiş kontrolü yapmadan. "#12 34" yazılsa da sadece rakamlara bakılıyor."""
     if bib and (number := re.sub(r"\D", "", bib)):
         return database.photos_with_bib(conn, file_ids, number, min_confidence)
     return set()
+
+
+def banner_share(conn: sqlite3.Connection, file_ids: Collection[str], bib: str | None,
+                 min_confidence: float = config.OCR_MIN_CONFIDENCE) -> float | None:
+    """Numara afişse seçili fotoğrafların yüzde kaçında göründüğünü, değilse None döndürür.
+
+    Arayüz ve CLI kullanıcıyı uyarmak için kullanıyor. Arama afiş numarasını zaten kendisi yok sayıyor.
+    """
+    found = _photos_with_number(conn, file_ids, bib, min_confidence)
+    return len(found) / len(file_ids) if is_banner(len(found), len(file_ids)) else None
+
+
+def _bib_ids(conn: sqlite3.Connection, file_ids: Collection[str], bib: str | None,
+             min_confidence: float) -> set[str]:
+    """Numara eşleşmesi sayılacak fotoğraflar.
+
+    Numara afişse boş döner. Yoksa her fotoğrafa "numara tuttu" yazılır, kişinin gerçek fotoğrafları
+    yüzlerce afişli karenin arasında kaybolur. Query expansion da afişli kareleri kesin sanıp referansı bozar.
+    """
+    found = _photos_with_number(conn, file_ids, bib, min_confidence)
+    return set() if is_banner(len(found), len(file_ids)) else found
 
 
 def search(conn: sqlite3.Connection, file_ids: Collection[str], bib: str | None = None,
