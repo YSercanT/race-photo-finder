@@ -1,5 +1,6 @@
 import pytest
 
+from photo_finder import download
 from photo_finder.download import FOLDER_MIME, DriveError, DriveFile, list_drive_images, parse_folder_id
 
 ID = "1AbC-dEf_GhIjKlMnOp"
@@ -66,3 +67,50 @@ def test_lists_subfolders_and_pages():
 def test_forbidden_gives_friendly_error():
     with pytest.raises(DriveError, match="paylaşılmış"):
         list_drive_images("root", "KEY", session=FakeSession({"root": [[]]}, status=403))
+
+
+RATE_LIMIT_BODY = {"error": {"errors": [{"reason": "userRateLimitExceeded"}]}}
+
+
+class FlakySession:
+    """İlk `failures` istekte verilen cevabı, sonra boş bir klasör döndürür."""
+
+    def __init__(self, failures, status=403, body=RATE_LIMIT_BODY):
+        self.failures, self.status, self.body, self.calls = failures, status, body, 0
+
+    def get(self, url, params, timeout):
+        self.calls += 1
+        if self.calls <= self.failures:
+            return FakeResponse(self.body, self.status)
+        return FakeResponse({"files": []})
+
+
+@pytest.fixture
+def no_sleep(monkeypatch):
+    monkeypatch.setattr(download.time, "sleep", lambda _: None)
+
+
+def test_rate_limit_403_is_retried(no_sleep):
+    session = FlakySession(failures=2)
+    assert list_drive_images("root", "KEY", session=session) == []
+    assert session.calls == 3
+
+
+def test_rate_limit_gives_up_with_clear_error(no_sleep):
+    session = FlakySession(failures=100)
+    with pytest.raises(DriveError, match="istek sınırı"):
+        list_drive_images("root", "KEY", session=session)
+    assert session.calls == download.RETRIES + 1
+
+
+def test_real_403_is_not_retried(no_sleep):
+    session = FlakySession(failures=100, body={"error": {"errors": [{"reason": "forbidden"}]}})
+    with pytest.raises(DriveError, match="paylaşılmış"):
+        list_drive_images("root", "KEY", session=session)
+    assert session.calls == 1
+
+
+def test_session_retries_transient_errors():
+    retry = download.new_session().get_adapter("https://www.googleapis.com").max_retries
+    assert retry.total == download.RETRIES
+    assert {429, 503} <= set(retry.status_forcelist)

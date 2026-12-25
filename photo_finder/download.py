@@ -5,10 +5,13 @@ Diske hiçbir şey yazılmıyor. Fotoğraf belleğe geliyor, işleniyor ve atıl
 
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
 
 from photo_finder import config
 
@@ -16,13 +19,41 @@ API_URL = "https://www.googleapis.com/drive/v3/files"
 FOLDER_MIME = "application/vnd.google-apps.folder"
 LIST_WORKERS = 8  # aynı anda kaç klasör listelenecek
 
+# Geçici hatalarda kaç kez yeniden denenecek. Bekleme her seferinde ikiye katlanıyor (1, 2, 4, 8, 16 sn),
+# yani en kötü durumda bir fotoğraf yarım dakika bekliyor, sonra hata sayılıyor.
+RETRIES = 5
+RETRY_STATUSES = (429, 500, 502, 503, 504)
+# Drive kota aşımını bazen 429 yerine 403 ile bildiriyor, sebebi de cevabın içinde yazıyor
+RATE_LIMIT_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
+
 _local = threading.local()
+
+
+def new_session() -> requests.Session:
+    """Geçici hatalarda kendiliğinden yeniden deneyen bir Session.
+
+    19 bin fotoğraflık taramada Drive arada bir 429 (çok fazla istek) ya da 503 dönüyor, bağlantı da
+    kopabiliyor. Bunlar birkaç saniye sonra düzeliyor, hemen hata vermek yerine biraz bekleyip tekrar
+    deniyoruz. Drive "Retry-After" başlığıyla ne kadar bekleneceğini söylerse ona uyuluyor.
+    """
+    retry = Retry(
+        total=RETRIES,
+        backoff_factor=1,
+        status_forcelist=RETRY_STATUSES,
+        allowed_methods={"GET"},
+        raise_on_status=False,  # denemeler bitince son cevap dönsün, hatayı _get anlaşılır şekilde versin
+    )
+    session = requests.Session()
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
 
 
 def thread_session() -> requests.Session:
     """Her thread'e ayrı bir Session. requests.Session'ı thread'ler arasında paylaşmak güvenli değil."""
     if not hasattr(_local, "session"):
-        _local.session = requests.Session()
+        _local.session = new_session()
     return _local.session
 
 
@@ -53,8 +84,26 @@ def parse_folder_id(link: str) -> str:
     raise DriveError("Bu geçerli bir Google Drive klasör linki değil.")
 
 
+def _is_rate_limited(response: requests.Response) -> bool:
+    """403 gerçekten yetki hatası mı, yoksa Drive "yavaşla" mı diyor?"""
+    try:
+        errors = response.json()["error"]["errors"]
+    except (ValueError, KeyError, TypeError):
+        return False
+    return any(e.get("reason") in RATE_LIMIT_REASONS for e in errors)
+
+
 def _get(session: requests.Session, url: str, params: dict) -> requests.Response:
-    response = session.get(url, params=params, timeout=60)
+    # 429 ve 5xx'i Session kendisi yeniden deniyor. 403 kota hatasını ise cevabın içine bakmadan
+    # ayırt edemiyoruz, onu burada elle deniyoruz.
+    for attempt in range(RETRIES + 1):
+        response = session.get(url, params=params, timeout=60)
+        if not (response.status_code == 403 and _is_rate_limited(response)) or attempt == RETRIES:
+            break
+        time.sleep(2 ** attempt)
+    if response.status_code == 403 and _is_rate_limited(response):
+        raise DriveError("Drive istek sınırı aşıldı. Birkaç dakika bekleyip taramayı yeniden başlat, "
+                         "kaldığı yerden devam eder.")
     if response.status_code in (403, 404):
         raise DriveError(
             "Drive erişimi reddedildi. Klasörün “Bağlantıya sahip olan herkes” ayarıyla paylaşılmış olduğunu, "
@@ -83,7 +132,7 @@ def _list_children(session: requests.Session, folder_id: str, api_key: str):
 
 
 def get_folder_name(folder_id: str, api_key: str, session: requests.Session | None = None) -> str:
-    session = session or requests.Session()
+    session = session or new_session()
     params = {"fields": "name", "key": api_key, "supportsAllDrives": "true"}
     return _get(session, f"{API_URL}/{folder_id}", params).json()["name"]
 
@@ -124,7 +173,7 @@ def fetch_image_bytes(file: DriveFile, api_key: str, session: requests.Session |
     `max_side` piksel görüyor, birkaç MB'lık orijinali indirmenin anlamı yok. Küçük sürüm
     gelmezse orijinali indiriyor.
     """
-    session = session or requests.Session()
+    session = session or new_session()
     if file.thumbnail_link:
         # Link "...=s220" diye bitiyor, sondaki boyutu değiştirince daha büyük sürümü veriyor
         url = re.sub(r"=s\d+$", f"=s{max_side}", file.thumbnail_link)
