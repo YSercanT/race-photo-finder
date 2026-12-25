@@ -137,6 +137,7 @@ Every Drive link is saved the moment it's listed, in the app or with `scan`, alo
 
 ```
 app.py                  Streamlit UI
+pages/1_Etiketle.py     labelling page for the evaluation
 photo_finder/
 ├── config.py           paths, thresholds, model settings
 ├── download.py         Drive folder listing and in-memory download
@@ -149,6 +150,8 @@ photo_finder/
 ├── folders.py          folder grouping and keyword matching
 ├── cli.py              scan / search / stats from the terminal
 ├── stats.py            index and score statistics
+├── labels.py           label files and the pool of photos to label
+├── ui.py               Streamlit helpers shared by both pages
 └── evaluate.py         precision/recall and threshold selection (not written yet)
 tests/
 ```

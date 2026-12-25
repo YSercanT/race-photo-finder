@@ -68,3 +68,8 @@ EXPANSION_SELFIE_WEIGHT = 0.5  # yeni referansın yarısı selfie'den gelsin, re
 # En az BANNER_MIN_PHOTOS şartı küçük seçimler için: 100 fotoğraflık finiş klasöründe 10 kez görünen biri %10 eder.
 BANNER_MIN_SHARE = 0.03
 BANNER_MIN_PHOTOS = 30
+
+# --- Etiketleme ---
+# Aday havuzu için gevşek arama. Gerçek eşik 0.32, bunun epey altına inip benim olabilecek her fotoğrafı topluyoruz.
+EVAL_CANDIDATE_THRESHOLD = 0.20
+EVAL_RANDOM_SAMPLE = 100  # havuz dışından rastgele kaç fotoğraf etiketlenecek, havuzun neyi kaçırdığını görmek için

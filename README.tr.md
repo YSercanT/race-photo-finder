@@ -136,6 +136,7 @@ Her Drive linki, arayüzde ya da `scan` ile listelendiği anda kaydediliyor, han
 
 ```
 app.py                  Streamlit arayüzü
+pages/1_Etiketle.py     değerlendirme için etiketleme sayfası
 photo_finder/
 ├── config.py           yollar, eşikler, model ayarları
 ├── download.py         Drive klasörlerini listeleme ve belleğe indirme
@@ -148,6 +149,8 @@ photo_finder/
 ├── folders.py          klasör gruplama ve anahtar kelime eşleştirme
 ├── cli.py              terminalden tarama / arama / istatistik
 ├── stats.py            indeks ve skor istatistikleri
+├── labels.py           etiket dosyaları ve etiketlenecek fotoğraf havuzu
+├── ui.py               iki sayfanın ortak Streamlit yardımcıları
 └── evaluate.py         precision/recall ve eşik seçimi (henüz yazılmadı)
 tests/
 ```
