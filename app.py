@@ -180,6 +180,11 @@ with st.sidebar:
         "Arka plandaki yüzleri de ara", value=True,
         help="Başka birinin fotoğrafında arka planda kalmış olabilirsin. Küçük yüzler daha az net olduğu için "
              "yanlış eşleşme biraz artabilir; bu sonuçlar “Arka plan” etiketiyle gösterilir.")
+    expand = st.toggle(
+        "Bulunan fotoğraflarla aramayı güçlendir", value=False,
+        help="Kesin bulunan fotoğraflardaki yüzün (numarası da tutan ya da çok yüksek skorlu) selfie'ye "
+             "eklenip aramanın tekrarlanması. Selfie'nin ışığı ve açısı yarış fotoğraflarından farklı olduğu "
+             "için kaçan fotoğrafları yakalayabilir.")
     ocr_confidence = config.OCR_MIN_CONFIDENCE
     if race_mode:
         ocr_confidence = st.slider(
@@ -342,6 +347,7 @@ with section(4, "Kimi arıyoruz?"):
 
 results: dict[str, list[search.Match]] = {}
 problems = []
+notes = []
 for uid, name, bib, selfies in people_input:
     reference = None
     if selfies:
@@ -353,6 +359,11 @@ for uid, name, bib, selfies in people_input:
             problems.append(f"{name}: {exc}")
     if not (bib or reference is not None):
         continue
+    if expand and reference is not None:
+        reference, n_seeds = search.expand_reference(conn, selected_ids, reference, bib=bib or None,
+                                                     face_threshold=threshold, ocr_min_confidence=ocr_confidence)
+        notes.append(f"{name}: arama {n_seeds} kesin fotoğrafla güçlendirildi." if n_seeds else
+                     f"{name}: güçlendirmek için yeterince kesin fotoğraf bulunamadı, sadece selfie kullanıldı.")
     label = name if name not in results else f"{name} ({uid + 1})"  # iki kişiye aynı isim yazılırsa karışmasın
     results[label] = search.search(conn, selected_ids, bib=bib or None, reference=reference,
                                    face_threshold=threshold, ocr_min_confidence=ocr_confidence,
@@ -361,6 +372,8 @@ for uid, name, bib, selfies in people_input:
 with section(5, "Sonuçlar"):
     for problem in problems:
         st.warning(problem)
+    for note in notes:
+        st.caption(note)
     if not results:
         st.info("Sonuçları görmek için en az bir kişiye fotoğraf" + (" ya da göğüs numarası" if race_mode else "") + " ekle.")
         st.stop()

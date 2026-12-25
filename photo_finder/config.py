@@ -52,3 +52,12 @@ OCR_MIN_CONFIDENCE = 0.50         # EasyOCR bundan az eminse numarayı saymıyor
 # Tek haneli okumalar genelde reklam, saat ya da kronometreden geliyor. 6 hane ve üstü de numara olmuyor.
 BIB_MIN_DIGITS = 2
 BIB_MAX_DIGITS = 5
+
+# --- Referansı etkinlik fotoğraflarıyla güçlendirme (query expansion) ---
+# Selfie ile yarış fotoğrafı arasında ışık, açı ve ifade farkı var. Kesin bulduğumuz yarış fotoğraflarındaki
+# yüzü referansa katınca diğer yarış fotoğraflarına daha çok benziyor. "Kesin" iki şekilde oluyor:
+#   - numara tutuyor ve yüz de eşiği geçiyor (iki bağımsız işaret aynı fotoğrafı gösteriyor)
+#   - ya da yüz skoru tek başına çok yüksek. Yabancılar ilk denemede 0.28'i geçmedi, 0.50 güvenli bir pay bırakıyor
+EXPANSION_SEED_SCORE = 0.50
+EXPANSION_MAX_SEEDS = 10       # en emin 10 fotoğraf yeter, fazlası yanlış bir tohumun riskini artırıyor
+EXPANSION_SELFIE_WEIGHT = 0.5  # yeni referansın yarısı selfie'den gelsin, referans selfie'den fazla uzaklaşmasın

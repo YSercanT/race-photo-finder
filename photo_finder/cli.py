@@ -157,6 +157,8 @@ def cmd_search(args: argparse.Namespace) -> int:
     reference = load_reference(args.selfie) if args.selfie else None
     min_size = config.FACE_MIN_SIZE if args.no_background else config.FACE_MIN_SIZE_INDEX
 
+    if args.expand and reference is not None:
+        reference = expand(conn, by_id.keys(), reference, args)
     matches = search.search(conn, by_id.keys(), bib=args.bib, reference=reference,
                             face_threshold=args.threshold, ocr_min_confidence=args.ocr_confidence,
                             min_face_size=min_size)
@@ -172,6 +174,14 @@ def cmd_search(args: argparse.Namespace) -> int:
     if args.download and matches:
         save_originals([by_id[m.file_id] for m in matches], args.download)
     return 0
+
+
+def expand(conn, file_ids, reference, args: argparse.Namespace):
+    reference, used = search.expand_reference(conn, file_ids, reference, bib=args.bib,
+                                              face_threshold=args.threshold, ocr_min_confidence=args.ocr_confidence)
+    print(f"Referans {used} kesin fotoğrafla güçlendirildi." if used else
+          "Güçlendirmek için yeterince kesin fotoğraf yok, sadece selfie kullanılıyor.")
+    return reference
 
 
 def save_originals(files: list[download.DriveFile], target: Path) -> None:
@@ -235,6 +245,8 @@ def cmd_stats(args: argparse.Namespace) -> int:
 
     if args.selfie:
         reference = load_reference(args.selfie)
+        if args.expand:
+            reference = expand(conn, ids, reference, args)
         face_ids, sizes, embeddings = database.load_faces(conn, ids, min_size=config.FACE_MIN_SIZE_INDEX)
         best = search.best_faces(face_ids, sizes, embeddings @ reference)
         scores = [score for score, _ in best.values()]
@@ -263,6 +275,10 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--ocr-confidence", type=float, default=config.OCR_MIN_CONFIDENCE,
                        help=f"numara okuma güven eşiği (varsayılan {config.OCR_MIN_CONFIDENCE})")
 
+    def add_expand(p):
+        p.add_argument("--expand", action="store_true",
+                       help="kesin bulunan fotoğraflardaki yüzü selfie'ye ekleyip tekrar ara (query expansion)")
+
     p = sub.add_parser("scan", help="Drive klasörlerini tarayıp indekse ekler")
     p.add_argument("links", nargs="+", metavar="LİNK", help="Drive klasör linkleri (aynı etkinliğin birden fazla linki olabilir)")
     p.add_argument("--mode", choices=MODE_CHOICES, default="race",
@@ -278,13 +294,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--download", type=Path, metavar="KLASÖR", help="eşleşen fotoğrafların orijinallerini buraya indir")
     add_scope(p)
     add_thresholds(p)
+    add_expand(p)
     p.set_defaults(func=cmd_search)
 
     p = sub.add_parser("stats", help="indeks istatistikleri ve selfie skor dağılımı")
     p.add_argument("--selfie", nargs="+", type=Path, metavar="DOSYA",
                    help="verilirse bu yüzün skor dağılımı da gösterilir (eşik seçmek için)")
+    p.add_argument("--bib", help="--expand ile: bu numarası tutan fotoğraflar da kesin sayılır")
     add_scope(p)
     add_thresholds(p)
+    add_expand(p)
     p.set_defaults(func=cmd_stats)
     return parser
 

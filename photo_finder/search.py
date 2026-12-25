@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from photo_finder import config, database
-from photo_finder.faces import cosine_similarity
+from photo_finder.faces import average_embedding, cosine_similarity
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,14 @@ def best_faces(file_ids: list[str], sizes: list[int], scores: np.ndarray) -> dic
     return best
 
 
+def _bib_ids(conn: sqlite3.Connection, file_ids: Collection[str], bib: str | None,
+             min_confidence: float) -> set[str]:
+    """Numarası okunan fotoğraflar. "12 34" ya da "#1234" yazılsa da sadece rakamlara bakılıyor."""
+    if bib and (number := re.sub(r"\D", "", bib)):
+        return database.photos_with_bib(conn, file_ids, number, min_confidence)
+    return set()
+
+
 def search(conn: sqlite3.Connection, file_ids: Collection[str], bib: str | None = None,
            reference: np.ndarray | None = None,
            face_threshold: float = config.FACE_SIMILARITY_THRESHOLD,
@@ -40,9 +48,7 @@ def search(conn: sqlite3.Connection, file_ids: Collection[str], bib: str | None 
 
     Önce hem numarası hem yüzü tutanlar gelir, sonra numarayla bulunanlar, en son yüz skoruna göre diğerleri.
     """
-    bib_ids: set[str] = set()
-    if bib and (number := re.sub(r"\D", "", bib)):
-        bib_ids = database.photos_with_bib(conn, file_ids, number, ocr_min_confidence)
+    bib_ids = _bib_ids(conn, file_ids, bib, ocr_min_confidence)
 
     faces: dict[str, tuple[float, int]] = {}
     if reference is not None:
@@ -59,6 +65,49 @@ def search(conn: sqlite3.Connection, file_ids: Collection[str], bib: str | None 
         not m.bib_match,
         -(m.face_score or 0),
     ))
+
+
+def expansion_seeds(file_ids: list[str], sizes: list[int], scores: np.ndarray, bib_ids: Collection[str],
+                    face_threshold: float = config.FACE_SIMILARITY_THRESHOLD,
+                    seed_score: float = config.EXPANSION_SEED_SCORE,
+                    max_seeds: int = config.EXPANSION_MAX_SEEDS) -> list[int]:
+    """Referansa katılacak yüzlerin sırası (embedding matrisindeki satır numaraları).
+
+    Her fotoğraftan sadece en benzer yüz aday oluyor, o da küçük değilse. Arka plandaki 25 piksellik bir
+    yüzün vektörü bulanık, referansı bozabilir. Aday ya numarayla doğrulanmış olmalı ya da skoru tek başına
+    çok yüksek olmalı. En yüksek skorlu `max_seeds` tanesi seçiliyor.
+    """
+    best: dict[str, int] = {}
+    for i, (fid, size) in enumerate(zip(file_ids, sizes)):
+        if size >= config.FACE_MIN_SIZE and (fid not in best or scores[i] > scores[best[fid]]):
+            best[fid] = i
+    seeds = [i for fid, i in best.items()
+             if scores[i] >= seed_score or (fid in bib_ids and scores[i] >= face_threshold)]
+    return sorted(seeds, key=lambda i: -scores[i])[:max_seeds]
+
+
+def expand_reference(conn: sqlite3.Connection, file_ids: Collection[str], reference: np.ndarray,
+                     bib: str | None = None,
+                     face_threshold: float = config.FACE_SIMILARITY_THRESHOLD,
+                     ocr_min_confidence: float = config.OCR_MIN_CONFIDENCE,
+                     selfie_weight: float = config.EXPANSION_SELFIE_WEIGHT) -> tuple[np.ndarray, int]:
+    """Kesin bulunan fotoğraflardaki yüzlerle referansı güçlendirir (query expansion).
+
+    Selfie'nin ışığı ve açısı yarış fotoğraflarından farklı, o yüzden skorlar düşük kalıyor. Bu yarıştan
+    kesin bulduğumuz fotoğraflar ise diğer yarış fotoğraflarına çok daha benziyor. Onların yüzlerinin
+    ortalamasını selfie'yle karıştırıp aramayı yeni referansla tekrarlıyoruz.
+
+    (yeni referans, kullanılan fotoğraf sayısı) döner. Uygun fotoğraf yoksa referans olduğu gibi kalır.
+    """
+    bib_ids = _bib_ids(conn, file_ids, bib, ocr_min_confidence)
+    ids, sizes, embeddings = database.load_faces(conn, file_ids, min_size=config.FACE_MIN_SIZE)
+    seeds = expansion_seeds(ids, sizes, cosine_similarity(reference, embeddings), bib_ids, face_threshold)
+    if not seeds:
+        return reference, 0
+    from_event = average_embedding(list(embeddings[seeds]))
+    # İki birim vektörün ağırlıklı ortalaması da tekrar normalize edilmeli, average_embedding ile aynı sebep
+    mixed = selfie_weight * reference + (1 - selfie_weight) * from_event
+    return (mixed / np.linalg.norm(mixed)).astype(np.float32), len(seeds)
 
 
 def together(results: dict[str, list[Match]]) -> list[str]:

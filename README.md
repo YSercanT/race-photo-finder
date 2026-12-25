@@ -52,6 +52,7 @@ Other things it does:
 - finds you in the background of someone else's photo
 - never scans the same photo twice. You can change the folder selection or stop a scan halfway and it picks up where it left off. If a photo was scanned in normal mode, switching to race mode only runs OCR on it
 - applies the threshold settings instantly, without a rescan
+- can strengthen the search with the photos it is already sure about (query expansion): when both the bib and the face match, or the face score is very high, that face goes into the reference next to the selfie. Race photos look more like other race photos than a selfie does, so photos with a different angle or light get picked up too. It's off by default until I've measured it
 - shows progress, remaining time and errors while scanning
 - light and dark theme, following your system setting
 

@@ -51,7 +51,7 @@ Bunların dışında:
 - her fotoğrafın neden eşleştiğini gösteriyor (numara, skoruyla birlikte yüz, ya da ikisi)
 - başkasının fotoğrafında arka planda kalmışsan da buluyor
 - aynı fotoğrafı iki kez taramıyor. Klasör seçimini değiştirebilir, taramayı yarıda kesebilirsin, kaldığı yerden devam ediyor. Normal modda taranmış bir fotoğraf yarış moduna geçince sadece OCR'dan geçiyor
-- eşik ayarları yeniden tarama gerektirmeden anında uygulanıyor
+- aramayı kesin bulduğu fotoğraflarla güçlendirebiliyor (query expansion): numara ve yüz birlikte tutuyorsa ya da yüz skoru çok yüksekse, o yüz selfie'nin yanına referans olarak ekleniyor. Yarış fotoğrafları birbirine selfie'den daha çok benzediği için farklı açı ve ışıktaki fotoğraflar da yakalanıyor. Ölçüm yapana kadar varsayılan olarak kapalı
 - tarama sırasında ilerlemeyi, kalan süreyi ve hataları gösteriyor
 - açık ve koyu tema var, bilgisayarının ayarını izliyor
 
